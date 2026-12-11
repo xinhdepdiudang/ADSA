@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.15';
+  var VERSION = '1.16';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -613,7 +613,7 @@
       var file = 'Arch_Kiemtra_mobile.html';
       var data = JSON.stringify({ rows: ROWS, state: state, saved: saved, ver: VERSION }).replace(/</g, '\\u003c');
       var html = '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-        '<title>Tiến bộ của con · bản lưu ' + esc(saved) + '</title><style>body{margin:0}' + CSS + '</style></head><body>' +
+        '<title>Xem điểm thi và xếp hạng · bản lưu ' + esc(saved) + '</title><style>body{margin:0}' + CSS + '</style></head><body>' +
         '<div id="kq-ov" class="kq-static" lang="vi"><div class="kq-wrap"><div class="kq-bar"><h1 class="kq-title">Thay đổi qua các bài kiểm tra</h1></div>' +
         '<p class="kq-meta"><span class="kq-updated">Bản lưu lúc <b>' + esc(saved) + '</b></span><span class="kq-snapnote">Kết quả ' + esc(yr) + '. Bấm vào từng mục để mở hoặc thu gọn.</span></p>' +
         views.map(function (v, i) { return '<details class="kq-sec"' + (i === 0 ? ' open' : '') + '><summary>' + esc(v.title) + '</summary>' + v.html + '</details>'; }).join('') +
