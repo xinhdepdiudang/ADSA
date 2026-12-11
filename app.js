@@ -1,15 +1,16 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.16';
+  var VERSION = '1.18';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
   else if (window.__kqApp) { window.__kqApp.open(); return; }
   if (!SNAP && location.hostname !== 'id.aschool.edu.vn') { alert('Hãy mở trang id.aschool.edu.vn, đăng nhập tài khoản phụ huynh, rồi bấm lại nút này.'); return; }
   if (!SNAP && (/\/login/.test(location.pathname) || document.querySelector('#username, #login-submit-btn'))) { alert('Bạn chưa đăng nhập. Hãy đăng nhập id.aschool.edu.vn rồi bấm lại nút này.'); return; }
-  // Works from any aschool page: a space page (/35123/appstart/...) or the home page (/), where the account's own space is found in load().
+  // Works from any aschool page. The account's own space is read from the home page (/) in discoverSites(): after login
+  // aschool may land on another space (e.g. a school's /23642/appstart/about), so the page's own space is only a fallback.
   var siteMatch = location.pathname.match(/^\/(\d+)\/appstart/);
-  var HOME_SITE = siteMatch ? siteMatch[1] : null;
+  var HOME_SITE = null;
   var PAGE_SITES = Array.from(new Set(Array.from(document.documentElement.innerHTML.matchAll(/\/(\d{3,7})\/appstart/g), function (m) { return m[1]; })));
 
   // ---------- styles ----------
@@ -114,9 +115,9 @@
 @media (prefers-reduced-motion:reduce){#kq-ov .kq-btn,#kq-ov .kq-act,#kq-ov .kq-progress i{transition:none}#kq-ov .kq-btn:hover,#kq-ov .kq-act:hover,#kq-ov .kq-btn:active,#kq-ov .kq-act:active{transform:none}}
 `;
   var COLOR = '#6D28D9', MUTED = '#6B7280', AXIS = 'rgba(55,65,81,.28)', REF = '#9CA3AF';
-  var GROUPS = ['Thi tháng & rà soát', 'Đội tuyển', 'Khảo sát năng lực tiếng Anh', 'Khác'];
+  var GROUPS = ['Thi tháng & rà soát', 'Thi học kỳ', 'Đội tuyển', 'Khảo sát năng lực tiếng Anh', 'Khác'];
   // Each test type is shown on its own common scale, so tests with different maximum scores can be compared.
-  var SCALES = { 'Thi tháng & rà soát': { max: 20, ticks: [0, 5, 10, 15, 20], unit: '' }, 'Đội tuyển': { max: 100, ticks: [0, 25, 50, 75, 100], unit: '' },
+  var SCALES = { 'Thi tháng & rà soát': { max: 20, ticks: [0, 5, 10, 15, 20], unit: '' }, 'Thi học kỳ': { max: 10, ticks: [0, 2, 4, 6, 8, 10], unit: '' }, 'Đội tuyển': { max: 100, ticks: [0, 25, 50, 75, 100], unit: '' },
     'Khảo sát năng lực tiếng Anh': { max: 15, ticks: [0, 3, 6, 9, 12, 15], unit: ' khiên' }, 'Khác': { max: 10, ticks: [0, 2, 4, 6, 8, 10], unit: '' } };
   function scaleOf(g) { return SCALES[g] || SCALES['Khác']; }
   var SUBJ_ORDER = ['Toán', 'Tiếng Việt', 'Tiếng Anh', 'Khoa học', 'Tin học', 'Tổng hợp'];
@@ -176,13 +177,15 @@
   async function pool(items, n, fn) { var i = 0, out = new Array(items.length); async function w() { while (i < items.length) { var k = i++; out[k] = await fn(items[k], k); } } await Promise.all(Array.from({ length: Math.min(n, items.length) }, w)); return out; }
 
   async function discoverSites() {
-    if (!HOME_SITE) {
-      // the home page of a signed-in account links to the account's own space first
-      try { var home = await fetch('/', { credentials: 'same-origin' }).then(function (r) { return r.text(); }); var hm = home.match(/\/(\d{3,7})\/appstart/); if (hm) HOME_SITE = hm[1]; } catch (e) {}
-      if (!HOME_SITE) HOME_SITE = PAGE_SITES[0] || null;
+    // the home page of a signed-in account links to the account's own space first
+    try { var home = await fetch('/', { credentials: 'same-origin' }).then(function (r) { return r.text(); }); var hm = home.match(/\/(\d{3,7})\/appstart/); if (hm) HOME_SITE = hm[1]; } catch (e) {}
+    var ids;
+    if (HOME_SITE) ids = new Set([HOME_SITE]);
+    else {
+      HOME_SITE = (siteMatch && siteMatch[1]) || PAGE_SITES[0] || null;
       if (!HOME_SITE) return null;
+      ids = new Set([HOME_SITE].concat(PAGE_SITES));
     }
-    var ids = new Set([HOME_SITE].concat(PAGE_SITES));
     try {
       var r = await post('/' + HOME_SITE + '/appstart/workspaces/x335CA_Model', { ohke_prefix: 'field-kqws', master_key: null, master_object_class_name: '', master_object_class_code: '', data_query_id: null, ':field_subform_id': 210378, ':master_readonly': null, father_master_key: null, media: 'screen', params: {}, arguments: [] });
       entities(r.j && r.j.data && r.j.data.body ? r.j.data.body : r.t).forEach(function (e) { if (e.id && /^\d+$/.test(String(e.id))) ids.add(String(e.id)); });
@@ -285,7 +288,7 @@
     if (n.includes('tin học')) return 'Tin học';
     return 'Tổng hợp'; }
   function groupOf(it) { var s = low(it.survey_name), n = s + ' | ' + low(it.examination_name);
-    if (/giữa (học )?k[iìỳy]|cuối (học )?k[iìỳy]|cu[ôo]i học kì|học k[iì] 2 môn|\bck2\b|\bck1\b/.test(s)) return null;
+    if (/giữa (học )?k[iìỳy]|cuối (học )?k[iìỳy]|cu[ôo]i học kì|học k[iì] 2 môn|\bck2\b|\bck1\b/.test(s)) return 'Thi học kỳ';
     if (n.includes('năng lực tiếng anh') || n.includes('cambridge') || n.includes('tham chiếu châu âu')) return 'Khảo sát năng lực tiếng Anh';
     if (s.includes('đội tuyển') || s.includes('nâng cao')) return 'Đội tuyển';
     if (s.includes('đhqt')) return 'Khác';
