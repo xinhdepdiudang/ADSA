@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Xem điểm thi và xếp hạng</title>
-<meta name="claude:search" content="Hướng dẫn cài một nút dấu trang (bookmarklet) chạy trên trang id.aschool.edu.vn để phụ huynh xem điểm và thứ hạng của con qua các bài kiểm tra, theo từng môn và loại bài thi. Trang có nút sao chép mã, hướng dẫn cài trên máy tính. Giống một công cụ tiện ích trình duyệt kèm sổ liên lạc điện tử.">
+<title>Xem điểm và bài về nhà</title>
+<meta name="claude:search" content="Hướng dẫn cài một nút dấu trang (bookmarklet) chạy trên trang id.aschool.edu.vn để phụ huynh xem điểm và thứ hạng của con qua các bài kiểm tra, theo từng môn và loại bài thi, và xem bảng bài về nhà theo tuần lấy từ thông báo của lớp. Trang có nút sao chép mã, hướng dẫn cài trên máy tính. Giống một công cụ tiện ích trình duyệt kèm sổ liên lạc điện tử.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
 <style>
@@ -24,7 +24,7 @@ h2{font-size:26px;line-height:1.2;margin:0 0 14px;font-weight:800}
 h3{font-size:18px;margin:0 0 8px;font-weight:800}
 p{margin:0 0 12px;max-width:68ch}
 a{color:var(--clay-accent);font-weight:700}
-.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center}
+.hero{display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center}
 .lead{font-size:17px;color:var(--clay-muted)}
 .pic{background:var(--clay-lavender);border:var(--clay-rim);border-radius:1.5rem;padding:18px;box-shadow:var(--clay-shadow)}
 .pic svg{display:block;width:100%;height:auto;background:var(--clay-well);border-radius:1rem;box-shadow:inset 2px 2px 6px rgba(0,0,0,.08)}
@@ -42,7 +42,7 @@ a{color:var(--clay-accent);font-weight:700}
 .grid .card:nth-child(3){background:var(--clay-pink)}
 ol{margin:0;padding-left:1.3em}ol li{margin-bottom:8px}
 kbd{font:700 13px/1 ui-monospace,Menlo,Consolas,monospace;background:#fff;border:2px solid rgba(255,255,255,.7);border-radius:.5rem;padding:3px 7px;box-shadow:inset -2px -2px 3px rgba(0,0,0,.08),2px 2px 4px rgba(0,0,0,.12)}
-.safe{background:var(--clay-mint);border:var(--clay-rim);border-radius:1.5rem;padding:1.5rem;box-shadow:var(--clay-shadow)}
+.safe{background:#ECF7F1;border:2px solid rgba(55,65,81,.08);border-radius:1.5rem;padding:1.5rem;box-shadow:0 2px 8px rgba(0,0,0,.06)}
 .safe ul{margin:0;padding-left:1.2em}.safe li{margin-bottom:8px}
 textarea{width:100%;height:120px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;color:var(--clay-text);background:var(--clay-well);border:var(--clay-rim);border-radius:1rem;padding:12px;resize:vertical;box-shadow:inset 3px 3px 8px rgba(0,0,0,.1)}
 button{font:inherit;font-weight:800;min-height:48px;padding:.8rem 1.8rem;border-radius:1rem;border:var(--clay-rim);background:var(--clay-blue);color:var(--clay-text);cursor:pointer;box-shadow:var(--clay-shadow);transition:transform 200ms ease-out,box-shadow 200ms ease-out}
@@ -54,6 +54,8 @@ details[open] summary{margin-bottom:10px}
 .step{margin:0;background:#fff;border:var(--clay-rim);border-radius:1.5rem;padding:1.1rem;box-shadow:var(--clay-shadow);display:flex;flex-direction:column;gap:14px}
 .step figcaption{display:flex;gap:12px;align-items:flex-start;font-size:15px;line-height:1.5}
 .step .num{flex:none;display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#DB2777;color:#fff;font-weight:800;font-size:17px}
+.illu{background:var(--clay-lavender);border:var(--clay-rim);border-radius:1.5rem;padding:14px;box-shadow:var(--clay-shadow)}
+.illu svg{display:block;width:100%;height:auto;background:var(--clay-well);border-radius:1rem;box-shadow:inset 2px 2px 6px rgba(0,0,0,.08)}
 .shot{display:block;width:100%;height:auto;border-radius:1rem;border:1px solid rgba(55,65,81,.15)}
 .shot.desk{max-width:340px;margin:0 auto}
 .shot.phone{max-width:280px;margin:0 auto;border:6px solid #374151;border-radius:26px}
@@ -86,16 +88,104 @@ details[open] summary{margin-bottom:10px}
 @media (prefers-reduced-motion:reduce){.drag-demo .ghost{animation:none;opacity:0}.drag-demo .landed{animation:none;opacity:1}}
 @media(max-width:760px){.devtabs{gap:8px}.devtabs{flex-wrap:nowrap}.devtabs button{flex:1 1 auto;padding:.45rem .5rem;font-size:14px;white-space:nowrap}.devtabs .ipad{display:none}.pic{display:none}h1{font-size:30px}.steps{grid-template-columns:minmax(0,1fr)}}
 .step .bm{padding:.9rem 1.3rem;font-size:1.1rem;white-space:nowrap}
+
+/* v1.19 mobile: bigger type and pictures, carousel for the 3 install steps */
+.hw-m,.dots,.illu .hw-m{display:none}
+@media(max-width:760px){
+  body{font-size:17px}
+  .band{padding:24px 18px}
+  h1{font-size:32px}
+  h2{font-size:25px}
+  h3{font-size:20px}
+  .lead{font-size:18px}
+  .steps{display:flex;gap:4vw;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;margin:0 -18px;padding:10px 12vw 22px;scroll-padding:0 12vw;scrollbar-width:none;align-items:stretch}
+  .steps::-webkit-scrollbar{display:none}
+  .step{flex:0 0 76vw;scroll-snap-align:center;scroll-snap-stop:always;padding:1rem}
+  .step figcaption{font-size:17px}
+  .step .bm{font-size:1rem;padding:.8rem 1rem}
+  .step .ill{margin-top:auto;margin-bottom:auto}
+  .step .num{width:38px;height:38px;font-size:19px}
+  .go{font-size:17px}
+  .dots{display:flex;justify-content:center;gap:10px;margin-top:2px}
+  .dots i{width:10px;height:10px;border-radius:50%;background:rgba(55,65,81,.25);transition:background 200ms,transform 200ms}
+  .dots i.on{background:#DB2777;transform:scale(1.25)}
+  .grid.two{display:flex;gap:4vw;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;margin:0 -18px;padding:10px 18px 22px;scroll-padding:0 18px;scrollbar-width:none;align-items:stretch}
+  .grid.two::-webkit-scrollbar{display:none}
+  .grid.two .card{flex:0 0 calc(100vw - 36px);scroll-snap-align:center;scroll-snap-stop:always;padding:1.1rem}
+  .illu{padding:10px}
+  .illu .hw-d{display:none}
+  .illu .hw-m{display:block}
+  .illu .chart g text{font-size:13px}
+  .safe{padding:1.2rem}.safe li{font-size:17px}
+  .foot{font-size:15px}
+}
 </style>
 </head>
 <body>
 <section class="band"><div class="wrap hero">
   <div>
-    <h1>Xem điểm thi và xếp hạng</h1>
-    <p class="lead" style="margin:0">Chỉ cần cài <b>một lần</b>, khoảng 1 phút. Từ lần sau, mở aschool và bấm nút là xem.</p>
+    <h1>Xem điểm và bài về nhà</h1>
+    <p class="lead" style="margin:0">Chỉ cần cài <b>một lần</b>, khoảng 1 phút. Từ lần sau, mở aschool và bấm nút là xem <b>điểm thi, xếp hạng</b> và <b>bài về nhà</b> của con.</p>
   </div>
-  <div class="pic" aria-hidden="true">
-    <svg viewBox="0 0 420 250">
+</div></section>
+
+<section class="band" id="cai-dat" style="padding-top:0"><div class="wrap">
+  <h2>Cài đặt một lần trên máy tính</h2>
+  <div class="warn" id="phone" hidden>Công cụ này dùng trên máy tính. Hãy mở trang này trên máy tính để cài đặt.</div>
+
+  <!-- ===== Máy tính ===== -->
+  <div class="panel" id="p-pc">
+    <div class="steps">
+      <figure class="step"><figcaption><span class="num">1</span><span>Bật thanh dấu trang: bấm <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> (Mac: <kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>). Thanh này nằm ngay dưới ô địa chỉ.</span></figcaption>
+        <div class="act"><a class="bm" id="bm" href="#" draggable="true" title="Giữ chuột và kéo nút này lên thanh dấu trang">★ Xem điểm và bài về nhà</a></div>
+      </figure>
+      <figure class="step"><figcaption><span class="num">2</span><span><b>Giữ chuột</b> vào nút cam ở bước 1 và <b>kéo</b> lên thanh dấu trang, rồi thả ra. Đừng bấm vào nút.</span></figcaption>
+        <svg class="ill desk drag-demo" viewBox="0 0 360 200" role="img" aria-label="Kéo nút cam từ trang lên thanh dấu trang">
+          <rect x="4" y="4" width="352" height="192" rx="12" fill="#fff" stroke="#374151" stroke-width="2.5"/>
+          <path d="M4 16a12 12 0 0 1 12-12h328a12 12 0 0 1 12 12v18H4z" fill="#E5E7EB"/>
+          <circle cx="20" cy="19" r="4" fill="#F87171"/><circle cx="33" cy="19" r="4" fill="#FBBF24"/><circle cx="46" cy="19" r="4" fill="#34D399"/>
+          <rect x="16" y="40" width="328" height="20" rx="10" fill="#F3F4F6"/><text x="28" y="54" font-size="10" fill="#6B7280">xinhdepdiudang.github.io/ADSA</text>
+          <rect x="4" y="64" width="352" height="24" fill="#F9FAFB"/><line x1="4" y1="88" x2="356" y2="88" stroke="#E5E7EB"/>
+          <text x="16" y="80" font-size="10" fill="#6B7280">▸ Gmail</text><text x="62" y="80" font-size="10" fill="#6B7280">▸ Tin tức</text>
+          <rect x="110" y="68" width="160" height="17" rx="5" fill="none" stroke="#DB2777" stroke-width="1.6" stroke-dasharray="4 3"/>
+          <text x="348" y="80" font-size="9" fill="#6B7280" text-anchor="end">thanh dấu trang</text>
+          <g class="landed"><rect x="112" y="69" width="156" height="15" rx="5" fill="#FDBCB4"/><text x="190" y="80" font-size="10" font-weight="800" fill="#374151" text-anchor="middle">★ Xem điểm và bài về nhà</text></g>
+          <rect x="24" y="104" width="160" height="10" rx="5" fill="#E5E7EB"/><rect x="24" y="122" width="120" height="10" rx="5" fill="#E5E7EB"/>
+          <rect x="196" y="160" width="156" height="26" rx="8" fill="#FDBCB4" stroke="#fff" stroke-width="2"/><text x="274" y="177" font-size="10.5" font-weight="800" fill="#374151" text-anchor="middle">★ Xem điểm và bài về nhà</text>
+          <g class="ghost"><rect x="200" y="154" width="156" height="26" rx="8" fill="#FDBCB4" opacity=".85"/><text x="278" y="171" font-size="10.5" font-weight="800" fill="#374151" text-anchor="middle">★ Xem điểm và bài về nhà</text>
+            <path d="M272 168l0 20 5-5 4 9 4-2-4-9 7 0z" fill="#111827" stroke="#fff" stroke-width="1.2"/></g>
+          <path d="M214 150 C196 124 192 112 190 96" fill="none" stroke="#DB2777" stroke-width="2.5" stroke-dasharray="6 5"/><path d="M184 100l6-10 5 11z" fill="#DB2777"/>
+        </svg>
+      </figure>
+      <figure class="step"><figcaption><span class="num">3</span><span>Mở trang <a href="https://id.aschool.edu.vn/" target="_blank" rel="noopener">id.aschool.edu.vn</a>, đăng nhập tài khoản phụ huynh, rồi bấm <b>★&nbsp;Xem điểm và bài về nhà</b> trên thanh dấu trang.</span></figcaption>
+        <svg class="ill desk" viewBox="0 0 360 150" role="img" aria-label="Trên trang aschool, bấm nút trên thanh dấu trang">
+          <rect x="4" y="4" width="352" height="142" rx="12" fill="#fff" stroke="#374151" stroke-width="2.5"/>
+          <path d="M4 16a12 12 0 0 1 12-12h328a12 12 0 0 1 12 12v18H4z" fill="#E5E7EB"/>
+          <circle cx="20" cy="19" r="4" fill="#F87171"/><circle cx="33" cy="19" r="4" fill="#FBBF24"/><circle cx="46" cy="19" r="4" fill="#34D399"/>
+          <rect x="16" y="40" width="328" height="20" rx="10" fill="#F3F4F6"/><text x="28" y="54" font-size="10" fill="#374151" font-weight="700">id.aschool.edu.vn</text>
+          <rect x="4" y="64" width="352" height="24" fill="#F9FAFB"/><line x1="4" y1="88" x2="356" y2="88" stroke="#E5E7EB"/>
+          <text x="16" y="80" font-size="10" fill="#6B7280">▸ Gmail</text><text x="62" y="80" font-size="10" fill="#6B7280">▸ Tin tức</text>
+          <rect x="112" y="69" width="156" height="15" rx="5" fill="#FDBCB4"/><text x="190" y="80" font-size="10" font-weight="800" fill="#374151" text-anchor="middle">★ Xem điểm và bài về nhà</text>
+          <rect x="107" y="65" width="166" height="23" rx="7" fill="none" stroke="#DB2777" stroke-width="2.5"/>
+          <path d="M196 84l0 20 5-5 4 9 4-2-4-9 7 0z" fill="#111827" stroke="#fff" stroke-width="1.2"/>
+          <text x="24" y="124" font-size="11" fill="#6B7280">Trang aschool sau khi đăng nhập</text>
+        </svg>
+        <div class="act"><a class="go" href="https://id.aschool.edu.vn/" target="_blank" rel="noopener">Mở aschool ↗</a></div>
+      </figure>
+    </div>
+    <div class="dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+  </div>
+
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Cài xong, bạn xem được gì?</h2>
+  <p class="lead">Chỉ cần một nút dấu trang. Sau khi bấm nút trên trang aschool, công cụ hiện ra với hai màn hình, chuyển qua lại bằng một nút bấm.</p>
+  <div class="grid two">
+    <div class="card" style="background:var(--clay-blue)">
+      <h3>📈 Điểm thi và xếp hạng</h3>
+      <div class="illu">
+        <svg class="chart" viewBox="0 0 420 250" role="img" aria-label="Ví dụ biểu đồ điểm và xếp hạng theo thời gian">
       <text x="14" y="26" font-size="15" font-weight="700" fill="currentColor">Toán</text>
       <text x="406" y="26" font-size="12" text-anchor="end" fill="#4B5563">Ví dụ minh hoạ</text>
       <g stroke="rgba(55,65,81,.12)" stroke-width="1"><line x1="40" y1="52" x2="406" y2="52"/><line x1="40" y1="96" x2="406" y2="96"/><line x1="40" y1="140" x2="406" y2="140"/><line x1="40" y1="184" x2="406" y2="184"/></g>
@@ -108,55 +198,38 @@ details[open] summary{margin-bottom:10px}
       <g fill="#6D28D9" stroke="#fff" stroke-width="2"><circle cx="60" cy="129" r="5"/><circle cx="112" cy="140" r="5"/><circle cx="164" cy="118" r="5"/><circle cx="216" cy="107" r="5"/><circle cx="268" cy="113" r="5"/><circle cx="320" cy="96" r="5"/><circle cx="372" cy="85" r="5"/></g>
       <g font-size="11" fill="#4B5563"><line x1="40" y1="242" x2="56" y2="242" stroke="#6D28D9" stroke-width="3"/><text x="62" y="246">Điểm của con</text><line x1="160" y1="242" x2="176" y2="242" stroke="#6B7280" stroke-dasharray="4 3" stroke-width="1.5"/><text x="182" y="246">Trung bình khối</text></g>
     </svg>
-  </div>
-</div></section>
-
-<section class="band" id="cai-dat" style="padding-top:0"><div class="wrap">
-  <h2>Cài đặt một lần trên máy tính</h2>
-  <div class="warn" id="phone" hidden>Công cụ này dùng trên máy tính. Hãy mở trang này trên máy tính để cài đặt.</div>
-
-  <!-- ===== Máy tính ===== -->
-  <div class="panel" id="p-pc">
-    <div class="steps">
-      <figure class="step"><figcaption><span class="num">1</span><span>Bật thanh dấu trang: bấm <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> (Mac: <kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>). Thanh này nằm ngay dưới ô địa chỉ.</span></figcaption>
-        <div class="act"><a class="bm" id="bm" href="#" draggable="true" title="Giữ chuột và kéo nút này lên thanh dấu trang">★ Xem điểm thi và xếp hạng</a></div>
-      </figure>
-      <figure class="step"><figcaption><span class="num">2</span><span><b>Giữ chuột</b> vào nút cam ở bước 1 và <b>kéo</b> lên thanh dấu trang, rồi thả ra. Đừng bấm vào nút.</span></figcaption>
-        <svg class="ill desk drag-demo" viewBox="0 0 360 200" role="img" aria-label="Kéo nút cam từ trang lên thanh dấu trang">
-          <rect x="4" y="4" width="352" height="192" rx="12" fill="#fff" stroke="#374151" stroke-width="2.5"/>
-          <path d="M4 16a12 12 0 0 1 12-12h328a12 12 0 0 1 12 12v18H4z" fill="#E5E7EB"/>
-          <circle cx="20" cy="19" r="4" fill="#F87171"/><circle cx="33" cy="19" r="4" fill="#FBBF24"/><circle cx="46" cy="19" r="4" fill="#34D399"/>
-          <rect x="16" y="40" width="328" height="20" rx="10" fill="#F3F4F6"/><text x="28" y="54" font-size="10" fill="#6B7280">xinhdepdiudang.github.io/ADSA</text>
-          <rect x="4" y="64" width="352" height="24" fill="#F9FAFB"/><line x1="4" y1="88" x2="356" y2="88" stroke="#E5E7EB"/>
-          <text x="16" y="80" font-size="10" fill="#6B7280">▸ Gmail</text><text x="62" y="80" font-size="10" fill="#6B7280">▸ Tin tức</text>
-          <rect x="110" y="68" width="160" height="17" rx="5" fill="none" stroke="#DB2777" stroke-width="1.6" stroke-dasharray="4 3"/>
-          <text x="348" y="80" font-size="9" fill="#6B7280" text-anchor="end">thanh dấu trang</text>
-          <g class="landed"><rect x="112" y="69" width="156" height="15" rx="5" fill="#FDBCB4"/><text x="190" y="80" font-size="10" font-weight="800" fill="#374151" text-anchor="middle">★ Xem điểm thi và xếp hạng</text></g>
-          <rect x="24" y="104" width="160" height="10" rx="5" fill="#E5E7EB"/><rect x="24" y="122" width="120" height="10" rx="5" fill="#E5E7EB"/>
-          <rect x="196" y="160" width="156" height="26" rx="8" fill="#FDBCB4" stroke="#fff" stroke-width="2"/><text x="274" y="177" font-size="10.5" font-weight="800" fill="#374151" text-anchor="middle">★ Xem điểm thi và xếp hạng</text>
-          <g class="ghost"><rect x="200" y="154" width="156" height="26" rx="8" fill="#FDBCB4" opacity=".85"/><text x="278" y="171" font-size="10.5" font-weight="800" fill="#374151" text-anchor="middle">★ Xem điểm thi và xếp hạng</text>
-            <path d="M272 168l0 20 5-5 4 9 4-2-4-9 7 0z" fill="#111827" stroke="#fff" stroke-width="1.2"/></g>
-          <path d="M214 150 C196 124 192 112 190 96" fill="none" stroke="#DB2777" stroke-width="2.5" stroke-dasharray="6 5"/><path d="M184 100l6-10 5 11z" fill="#DB2777"/>
+      </div>
+    </div>
+    <div class="card" style="background:var(--clay-sage)">
+      <h3>📚 Bài về nhà</h3>
+      <div class="illu">
+        <svg class="hw-d" role="img" aria-label="Ví dụ bảng bài về nhà theo tuần" viewBox="0 0 520 250" font-family="Nunito,system-ui,sans-serif">
+        <text x="14" y="22" font-size="13" font-weight="800" fill="currentColor">📚 Bài về nhà</text>
+        <text x="506" y="22" font-size="11" text-anchor="end" fill="#4B5563">Ví dụ minh hoạ</text>
+        <rect x="10" y="32" width="500" height="26" fill="#F3F4F6"/>
+        <g font-size="11" font-weight="800" fill="#374151" text-anchor="middle"><text x="16" y="49" text-anchor="start">Sách / bài tập</text><text x="230" y="49">T2</text><text x="296" y="49">T3</text><text x="362" y="49">T4</text><text x="428" y="49">T5</text><text x="486" y="49">T6</text></g>
+        <rect x="10" y="58" width="500" height="24" fill="#ADD8E6"/><text x="18" y="74" font-size="11" font-weight="800" fill="#374151">Tiếng Anh</text>
+        <g font-size="11" fill="#374151"><text x="16" y="100">Sách bài tập A</text><text x="16" y="130">Sách bài tập B</text><text x="16" y="160">Sách học 1</text><text x="16" y="190">📄 Phiếu rời</text></g>
+        <g font-size="12" font-weight="800" fill="#374151" text-anchor="middle"><text x="296" y="100">56, 57</text><text x="428" y="100">60, 61</text><text x="486" y="100">62–63</text><text x="230" y="130">33</text><text x="428" y="130">34</text><text x="362" y="160">83–85</text><text x="428" y="160">53–54</text><text x="486" y="160">112–114</text><text x="296" y="192" font-size="15">📄</text></g>
+        <g stroke="rgba(55,65,81,.12)"><line x1="10" y1="108" x2="510" y2="108"/><line x1="10" y1="138" x2="510" y2="138"/><line x1="10" y1="168" x2="510" y2="168"/><line x1="10" y1="198" x2="510" y2="198"/></g>
+        <rect x="10" y="206" width="500" height="34" rx="8" fill="#B5EAD7"/>
+        <text x="18" y="227" font-size="11" font-weight="800" fill="#374151">Bài tập cả tuần: Razkids · link luyện tập · Story Fun · phiếu cuối tuần</text>
+      </svg>
+        <svg class="hw-m" role="img" aria-label="Ví dụ bảng bài về nhà theo tuần" viewBox="0 0 360 232" font-family="Nunito,system-ui,sans-serif">
+          <text x="10" y="18" font-size="14" font-weight="800" fill="currentColor">📚 Bài về nhà</text>
+          <text x="350" y="18" font-size="11" text-anchor="end" fill="#4B5563">Ví dụ minh hoạ</text>
+          <rect x="4" y="28" width="352" height="26" fill="#F3F4F6"/>
+          <g font-size="12" font-weight="800" fill="#374151" text-anchor="middle"><text x="10" y="46" text-anchor="start">Sách</text><text x="132" y="46">T2</text><text x="183" y="46">T3</text><text x="234" y="46">T4</text><text x="285" y="46">T5</text><text x="333" y="46">T6</text></g>
+          <rect x="4" y="54" width="352" height="24" fill="#ADD8E6"/><text x="12" y="71" font-size="12" font-weight="800" fill="#374151">Tiếng Anh</text>
+          <g font-size="12" fill="#374151"><text x="10" y="100">Sách bài tập A</text><text x="10" y="132">Sách bài tập B</text><text x="10" y="164">Sách học 1</text><text x="10" y="196">📄 Phiếu rời</text></g>
+          <g font-size="12" font-weight="800" fill="#374151" text-anchor="middle"><text x="183" y="100">56, 57</text><text x="285" y="100">60, 61</text><text x="333" y="100">62–63</text><text x="132" y="132">33</text><text x="285" y="132">34</text><text x="234" y="164">83–85</text><text x="285" y="164">53–54</text><text x="333" y="164" font-size="11">112–114</text><text x="183" y="198" font-size="16">📄</text></g>
+          <g stroke="rgba(55,65,81,.12)"><line x1="4" y1="110" x2="356" y2="110"/><line x1="4" y1="142" x2="356" y2="142"/><line x1="4" y1="174" x2="356" y2="174"/><line x1="4" y1="206" x2="356" y2="206"/></g>
+          <rect x="4" y="212" width="352" height="18" rx="6" fill="#B5EAD7"/><text x="10" y="225" font-size="10.5" font-weight="800" fill="#374151">Cả tuần: Razkids · link online · Story Fun</text>
         </svg>
-      </figure>
-      <figure class="step"><figcaption><span class="num">3</span><span>Mở trang <a href="https://id.aschool.edu.vn/" target="_blank" rel="noopener">id.aschool.edu.vn</a>, đăng nhập tài khoản phụ huynh, rồi bấm <b>★&nbsp;Xem điểm thi và xếp hạng</b> trên thanh dấu trang.</span></figcaption>
-        <svg class="ill desk" viewBox="0 0 360 150" role="img" aria-label="Trên trang aschool, bấm nút trên thanh dấu trang">
-          <rect x="4" y="4" width="352" height="142" rx="12" fill="#fff" stroke="#374151" stroke-width="2.5"/>
-          <path d="M4 16a12 12 0 0 1 12-12h328a12 12 0 0 1 12 12v18H4z" fill="#E5E7EB"/>
-          <circle cx="20" cy="19" r="4" fill="#F87171"/><circle cx="33" cy="19" r="4" fill="#FBBF24"/><circle cx="46" cy="19" r="4" fill="#34D399"/>
-          <rect x="16" y="40" width="328" height="20" rx="10" fill="#F3F4F6"/><text x="28" y="54" font-size="10" fill="#374151" font-weight="700">id.aschool.edu.vn</text>
-          <rect x="4" y="64" width="352" height="24" fill="#F9FAFB"/><line x1="4" y1="88" x2="356" y2="88" stroke="#E5E7EB"/>
-          <text x="16" y="80" font-size="10" fill="#6B7280">▸ Gmail</text><text x="62" y="80" font-size="10" fill="#6B7280">▸ Tin tức</text>
-          <rect x="112" y="69" width="156" height="15" rx="5" fill="#FDBCB4"/><text x="190" y="80" font-size="10" font-weight="800" fill="#374151" text-anchor="middle">★ Xem điểm thi và xếp hạng</text>
-          <rect x="107" y="65" width="166" height="23" rx="7" fill="none" stroke="#DB2777" stroke-width="2.5"/>
-          <path d="M196 84l0 20 5-5 4 9 4-2-4-9 7 0z" fill="#111827" stroke="#fff" stroke-width="1.2"/>
-          <text x="24" y="124" font-size="11" fill="#6B7280">Trang aschool sau khi đăng nhập</text>
-        </svg>
-        <div class="act"><a class="go" href="https://id.aschool.edu.vn/" target="_blank" rel="noopener">Mở aschool ↗</a></div>
-      </figure>
+      </div>
     </div>
   </div>
-
+  <div class="dots" aria-hidden="true"><i class="on"></i><i></i></div>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap">
@@ -164,8 +237,8 @@ details[open] summary{margin-bottom:10px}
     <h3>An toàn cho tài khoản</h3>
     <ul>
       <li>Bạn không nhập mật khẩu vào đâu khác ngoài trang của trường.</li>
-      <li>Nút chỉ tải công cụ từ trang web của chính công cụ này (xinhdepdiudang.github.io). Công cụ chạy ngay trong trình duyệt của bạn, chỉ đọc trang <i>Bài Kiểm Tra</i> của từng con, không thay đổi gì trên aschool.</li>
-      <li>Điểm không được gửi đi đâu. Công cụ chỉ tải thêm thư viện vẽ biểu đồ d3 từ cdn.jsdelivr.net và phông chữ Nunito từ Google Fonts.</li>
+      <li>Công cụ chỉ đọc dữ liệu, không sửa gì trên aschool.</li>
+      <li>Thông tin dùng để hiển thị lên màn hình, không được gửi đi đâu.</li>
     </ul>
   </div>
   <details>
@@ -175,7 +248,7 @@ details[open] summary{margin-bottom:10px}
     <p style="margin-top:14px">Trên máy tính, có thể chạy một lần không cần dấu trang: bấm nút dưới để sao chép mã dành cho Console (giống mã dấu trang, chỉ bỏ phần <i>javascript:</i> ở đầu). Trên trang aschool, bấm <kbd>F12</kbd>, chọn thẻ <i>Console</i>, dán mã rồi bấm <kbd>Enter</kbd>. Nếu Chrome báo chặn dán, gõ <kbd>allow pasting</kbd>, bấm <kbd>Enter</kbd>, rồi dán lại.</p>
     <div class="row"><button type="button" class="copy" data-copy="raw">Sao chép mã cho Console</button><span class="msg"></span></div>
   </details>
-  <p class="foot" style="margin-top:18px">Phiên bản 1.18. Thứ hạng là vị trí trong tất cả học sinh có kết quả của bài đó; Top % = hạng ÷ số học sinh, càng nhỏ càng tốt. Nếu trường thay đổi giao diện trang Bài Kiểm Tra, nút có thể ngừng hoạt động cho đến khi được cập nhật.</p>
+  <p class="foot" style="margin-top:18px">Phiên bản 1.19</p>
 </div></section>
 
 <script id="bmdata" type="application/json">"javascript:(function(){var s=document.createElement('script');s.src='https://xinhdepdiudang.github.io/ADSA/app.min.js?v='+(Date.now()/36e5|0);document.head.appendChild(s)})()"</script>
@@ -199,12 +272,24 @@ details[open] summary{margin-bottom:10px}
     }
   }));
 
+
+  // Carousel dots (mobile): mark the slide nearest the centre; dots are tappable
+  document.querySelectorAll('.dots').forEach((box) => {
+    const track = box.previousElementSibling, dots = box.querySelectorAll('i');
+    const cards = track.querySelectorAll('.step, .card');
+    const upd = () => { const c = track.scrollLeft + track.clientWidth / 2; let k = 0, best = 1e9;
+      cards.forEach((el, i) => { const d = Math.abs(el.offsetLeft + el.offsetWidth / 2 - c); if (d < best) { best = d; k = i; } });
+      dots.forEach((d, i) => d.classList.toggle('on', i === k)); };
+    track.addEventListener('scroll', () => requestAnimationFrame(upd), { passive: true });
+    dots.forEach((d, i) => d.addEventListener('click', () => track.scrollTo({ left: cards[i].offsetLeft + cards[i].offsetWidth / 2 - track.clientWidth / 2, behavior: 'smooth' })));
+  });
+
   // The orange button must be dragged, not clicked.
   const a = document.getElementById('bm'), act = a.parentNode;
   const msg = document.createElement('div'); msg.className = 'msg'; msg.setAttribute('aria-live', 'polite'); act.appendChild(msg);
   a.setAttribute('href', codes.bm);
   a.addEventListener('click', (e) => { e.preventDefault(); msg.textContent = 'Đừng bấm nút này ở đây. Hãy giữ chuột và kéo nó lên thanh dấu trang, rồi bấm nó khi đang ở trang aschool.'; });
-  a.addEventListener('dragend', () => { msg.textContent = 'Nếu đã thấy ★ Xem điểm thi và xếp hạng trên thanh dấu trang là xong. Giờ mở aschool và bấm vào nó.'; });
+  a.addEventListener('dragend', () => { msg.textContent = 'Nếu đã thấy ★ Xem điểm và bài về nhà trên thanh dấu trang là xong. Giờ mở aschool và bấm vào nó.'; });
 }
 </script>
 </body>

@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.18';
+  var VERSION = '1.19';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -26,6 +26,8 @@
 #kq-ov .kq-act{font:inherit;font-weight:700;padding:8px 18px;border-radius:1rem;border:var(--clay-rim);background:var(--clay-peach);color:var(--clay-text);cursor:pointer;transition:transform 200ms ease-out}
 #kq-ov .kq-act[data-a="reload"]{background:var(--clay-blue)}
 #kq-ov .kq-act[data-a="save"]{background:var(--clay-mint)}
+#kq-ov .kq-act[data-a="hw"]{background:var(--clay-sage)}
+#kq-ov .kq-act:disabled{opacity:.55;cursor:default}
 #kq-ov .kq-act[disabled]{opacity:.6;cursor:progress;transform:none}
 #kq-ov .kq-saved{margin:0 0 12px;padding:12px 16px;border-radius:1rem;border:var(--clay-rim);background:#fff;font-size:14px}
 #kq-ov .kq-saved:empty{display:none}
@@ -127,20 +129,21 @@
   var font = document.createElement('link'); font.rel = 'stylesheet'; font.href = 'https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800&display=swap'; document.head.appendChild(font);
   var ov = document.createElement('div'); ov.id = 'kq-ov'; ov.setAttribute('lang', 'vi');
   ov.innerHTML = '<div class="kq-wrap"><div class="kq-bar"><h1 class="kq-title">Thay đổi qua các bài kiểm tra</h1>' +
-    (SNAP ? '</div>' : '<button class="kq-act" data-a="save" type="button" disabled>📱 Lưu bản xem trên điện thoại</button>' +
+    (SNAP ? '</div>' : '<button class="kq-act" data-a="hw" type="button" disabled>📚 Bài về nhà</button><button class="kq-act" data-a="save" type="button" disabled>📱 Lưu bản xem trên điện thoại</button>' +
     '<button class="kq-act" data-a="reload" type="button">↻ Tải lại</button><button class="kq-act" data-a="close" type="button">✕ Đóng</button></div>') +
     '<p class="kq-meta"></p><div class="kq-saved" role="status" aria-live="polite"></div><div class="kq-body"></div></div>';
   document.body.appendChild(ov);
   var prevOverflow = document.documentElement.style.overflow;
   document.documentElement.style.overflow = 'hidden';
   var body = ov.querySelector('.kq-body'), meta = ov.querySelector('.kq-meta');
-  var savedMsg = ov.querySelector('.kq-saved'), saveBtn = ov.querySelector('[data-a="save"]');
+  var savedMsg = ov.querySelector('.kq-saved'), saveBtn = ov.querySelector('[data-a="save"]'), hwBtn = ov.querySelector('[data-a="hw"]');
   if (!SNAP) {
     ov.querySelector('[data-a="close"]').onclick = function () { ov.style.display = 'none'; document.documentElement.style.overflow = prevOverflow; };
-    ov.querySelector('[data-a="reload"]').onclick = function () { load(); };
+    ov.querySelector('[data-a="reload"]').onclick = function () { if (state.screen === 'hw') openHW(true); else load(); };
+    hwBtn.onclick = function () { if (state.screen === 'hw') closeHW(); else openHW(false); };
     saveBtn.onclick = function () { saveSnapshot(); };
   }
-  if (!SNAP) window.__kqApp = { open: function () { ov.style.display = ''; document.documentElement.style.overflow = 'hidden'; }, rows: function () { return ROWS; } };
+  if (!SNAP) window.__kqApp = { open: function () { ov.style.display = ''; document.documentElement.style.overflow = 'hidden'; }, rows: function () { return ROWS; }, hw: function () { return HW; }, _t: function () { return { hwParseDay: hwParseDay, hwBuild: hwBuild, hwKind: hwKind, hwWeekOf: hwWeekOf, hwDate: hwDate }; } };
 
   function status(msg, pct) {
     body.innerHTML = '';
@@ -321,7 +324,7 @@
   }
 
   // ---------- render ----------
-  var d3, F, state = { student: null, group: null, year: 'all', subject: 'Toán', view: 'score', fopen: false }, ROWS = [], CH = new Map();
+  var d3, F, state = { student: null, group: null, year: 'all', subject: 'Toán', view: 'score', fopen: false, screen: 'scores' }, ROWS = [], CH = new Map();
   function fmt() {
     var L = d3.formatLocale({ decimal: ',', thousands: '.', grouping: [3], currency: ['', ''], minus: '-' });
     F = { n: function (v) { return (v == null || isNaN(v)) ? '—' : L.format(',.4~f')(Math.round(v * 100) / 100); },
@@ -539,7 +542,646 @@
     body.appendChild(det);
   }
 
-  var resizeT; window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (ROWS.length && ov.style.display !== 'none') rerender(true); }, 250); });
+// <<HW-PARSE
+  // ---------- Bài về nhà: parsing of announcements (pure functions, no DOM) ----------
+  // JavaScript's \b only knows ASCII letters, so Vietnamese words need explicit boundaries: L = "not a letter or digit".
+  var HW_L = '(?:^|[^\\p{L}\\p{N}])', HW_E = '(?![\\p{L}\\p{N}])';
+  var HW_SUBJ = [
+    ['Toán', new RegExp('^(?:môn\\s+)?toán' + HW_E, 'iu')], ['Tiếng Việt', new RegExp('^(?:môn\\s+)?(?:tiếng việt|tv)' + HW_E, 'iu')],
+    ['Tiếng Anh', new RegExp('^(?:môn\\s+)?(?:tiếng anh|english)' + HW_E, 'iu')], ['Khoa học', new RegExp('^(?:môn\\s+)?khoa học' + HW_E, 'iu')],
+    ['Mĩ thuật', new RegExp('^(?:môn\\s+)?m[ĩỹ] thuật' + HW_E, 'iu')], ['Tin học', new RegExp('^(?:môn\\s+)?tin học' + HW_E, 'iu')]
+  ];
+  function hwHeader(line) {
+    // "Toán: ...", "Môn Tiếng Việt", "Tiếng Anh:" -> { subj, rest }. A bare subject word must be followed by ":" or end of line.
+    for (var i = 0; i < HW_SUBJ.length; i++) {
+      var m = HW_SUBJ[i][1].exec(line); if (!m) continue;
+      var after = line.slice(m[0].length), hasMon = /^môn\s/i.test(line);
+      if (!hasMon && !/^\s*(?::|$)/.test(after)) continue;
+      return { subj: HW_SUBJ[i][0], rest: after.replace(/^\s*:?\s*/, '') };
+    }
+    return null;
+  }
+  function hwText(h) {
+    return String(h || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p|li|tr|h\d|ul|ol|table)>/gi, '\n').replace(/<\/(td|th)>/gi, '\n')
+      .replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&amp;/g, '&')
+      .replace(/[ \t ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{2,}/g, '\n').trim();
+  }
+  // The homework part of a daily announcement: after "2. Bài tập về nhà", or after the last "Dặn dò" / "BTVN".
+  function hwSection(text) {
+    var m = /(?:^|\n)\s*(?:2\.\s*)?Bài tập về nhà\s*:?/i.exec(text);
+    if (m) return text.slice(m.index + m[0].length);
+    var idx = -1, re = /Dặn dò/gi, mm; while ((mm = re.exec(text))) idx = mm.index + mm[0].length;
+    if (idx >= 0) return text.slice(idx).replace(/^\s*(?:ngày\s*)?\d{1,2}\s*[\/.-]\s*\d{1,2}(?:\s*[\/.-]\s*\d{2,4})?/i, '');
+    var b = /BTVN\s*:?/i.exec(text); if (b) return text.slice(b.index + b[0].length);
+    return '';
+  }
+  // Number expression -> "155–163", "56, 57"
+  function hwNum(s) {
+    return s.replace(/\s*(?:->|=>|→|–|—|-|đến)\s*/g, '–').replace(/\s*(?:[,;&]|\s+và\s+)\s*/g, ', ').replace(/\s+/g, ' ').replace(/^[,\s–]+|[,\s–]+$/g, '');
+  }
+  var NUMX = '\\d+[a-z]?(?:\\s*(?:->|=>|→|–|—|-|,|;|đến|\\s+và\\s+)\\s*\\d+[a-z]?)*';
+  // Pages named explicitly: "p.95 - 98", "(p120 - 123)", "tr.107", "trang 56, 57", "page 61"
+  function hwMarked(t) {
+    var out = [], m, re = new RegExp('(?:^|[^\\p{L}\\p{N}])(?:pp?|tr|trang|pages?)(?:\\.|\\s)*(' + NUMX + ')', 'giu');
+    while ((m = re.exec(t))) out.push(hwNum(m[1]));
+    return out.join(', ');
+  }
+  function hwPages(t) {
+    var mk = hwMarked(t); if (mk) return mk;
+    var b = new RegExp('(?:^|[^\\p{L}\\p{N}])bài\\s*(' + NUMX + ')(?:\\s*\\(?\\s*tiết\\s*(' + NUMX + ')\\)?)?', 'iu').exec(t);   // VBT: "bài 26 (tiết 3,4)"
+    if (b) return 'bài ' + hwNum(b[1]) + (b[2] ? ' (tiết ' + hwNum(b[2]).replace(/, /g, ',') + ')' : '');
+    var u = t.replace(/tuần\s*\d+/gi, ' ').replace(/\([^)]*\)/g, ' ').replace(/(?:^|[^\p{L}\p{N}])[A-Za-zĐđ]{1,4}\s?\d+[a-z]?(?![\p{L}\p{N}])/gu, ' ').replace(/\*/g, ' ');   // drop codes such as OD4, R7, G6, B101
+    var g = [], m, rg = new RegExp(NUMX, 'gi'); while ((m = rg.exec(u))) g.push(hwNum(m[0]));
+    return g.join(', ');
+  }
+  var HW_SHEET = new RegExp('phiếu|\\bPCT\\b|\\bPHT\\b|\\bTRS\\b|\\bRS\\s*\\d|\\bWS\\b|worksheet|revision|' + HW_L + 'đề(?:\\s*\\d|\\s+luyện)|chuyên đề|rà soát|chữ kí|kí xác nhận|kí rs|advanced|mock test|(?:reading|writing|listening|grammar)\\s*(?:ws\\s*)?\\d', 'iu');
+  // Series of an English book: OD4, OPW3, MOET
+  function hwSeries(t) { var m = /(?:^|[^\p{L}\p{N}])(OPW\d?|OD\d?|MOET)(?![\p{L}\p{N}])/iu.exec(t); return m ? m[1].toUpperCase() : ''; }
+  // Which book an item names, and for which subject
+  function hwBook(t, subj, series) {
+    var m, s = subj || '', sr = hwSeries(t) || series || '';
+    if (/(?:^|[^\p{L}\p{N}])(?:HDH|hướng dẫn học)(?![\p{L}])/iu.test(t)) {
+      if ((m = /(?:HDH|hướng dẫn học)\s*(toán|tv|tiếng việt|tiếng anh|kh|khoa học)(?![\p{L}])/iu.exec(t))) s = /toán/i.test(m[1]) ? 'Toán' : /tv|việt/i.test(m[1]) ? 'Tiếng Việt' : /anh/i.test(m[1]) ? 'Tiếng Anh' : 'Khoa học';
+      else if (/\bHDH\s*[RVGWLS]\d/i.test(t)) s = 'Tiếng Anh';
+      return { subj: s, book: 'HDH' };
+    }
+    if (/\bVBT\b|vở bài tập/i.test(t)) { if ((m = /VBT\s*(toán|tv|tiếng việt)/iu.exec(t))) s = /toán/i.test(m[1]) ? 'Toán' : 'Tiếng Việt'; return { subj: s, book: 'VBT' }; }
+    if (/\bSGK\b|sách giáo khoa/i.test(t)) return { subj: s, book: 'SGK' };
+    if (/study guide/i.test(t)) return { subj: 'Tiếng Anh', book: 'Study Guide' };
+    if (/\b(?:WB|workbook)\b/i.test(t)) return { subj: 'Tiếng Anh', book: 'Workbook' + (sr ? ' ' + sr : '') };
+    if (/grammar book/i.test(t)) return { subj: 'Tiếng Anh', book: 'Grammar book' };
+    if (/student book/i.test(t)) return { subj: 'Tiếng Anh', book: 'Student Book' + (sr ? ' ' + sr : '') };
+    if (/sách bài tập/iu.test(t)) return { subj: s || 'Tiếng Anh', book: 'Workbook' + (sr ? ' ' + sr : '') };
+    if (/sách\s*(?:KH|khoa học)(?![\p{L}])/iu.test(t)) return { subj: 'Khoa học', book: 'Sách Khoa học' };
+    if (/\bLTC\b/i.test(t)) return { subj: s, book: 'Vở LTC' };
+    if (/\bOD\d?\b/i.test(t)) return { subj: 'Tiếng Anh', book: 'Student Book OD' };
+    return null;
+  }
+  // Split on ";" and on " + " that are not inside brackets
+  function hwSplit(line) {
+    var out = [], depth = 0, cur = '', i, c;
+    for (i = 0; i < line.length; i++) {
+      c = line[i];
+      if (c === '(') depth++; else if (c === ')') depth = Math.max(0, depth - 1);
+      if (!depth && (c === ';' || (c === '+' && /\s/.test(line[i - 1] || ' ') && /\s/.test(line[i + 1] || ' ')))) { out.push(cur); cur = ''; continue; }
+      cur += c;
+    }
+    out.push(cur); return out;
+  }
+  var HW_BARENUM = new RegExp('^' + NUMX + '$', 'i');
+  // One daily announcement -> { items:[{subj,book,val}], sheets:[{subj,text}], other:[{subj,text}] }
+  function hwParseDay(html) {
+    var out = { items: [], sheets: [], other: [] };
+    var sec = hwSection(hwText(html)); if (!sec) return out;
+    var cur = '';
+    sec.split('\n').forEach(function (ln) {
+      ln = ln.replace(/^[\s\-–•+*·]+/, '').replace(/^\d{1,2}[.)]\s+(?=\D)/, '').trim();
+      if (!ln || /^(?:BTVN|Môn học|Nội dung|Dặn dò)\s*:?$/i.test(ln) || /https?:\/\//.test(ln)) return;
+      var h = hwHeader(ln);
+      if (h) { cur = h.subj; ln = h.rest; if (!ln) return; }
+      ln = ln.replace(/^BTVN\s*:?\s*/i, '');
+      var lineSeries = hwSeries(ln), prev = null;
+      hwSplit(ln).forEach(function (part) {
+        part = part.replace(/^[\s\-–•+*·]+/, '').replace(/[.\s]+$/, '').trim(); if (!part) return;
+        if (prev && HW_BARENUM.test(part)) { prev.val += ', ' + hwNum(part); return; }   // "VBT Toán bài 1 + 2"
+        var b = hwBook(part, cur, lineSeries), pg = hwPages(part), sheetWord = /phiếu|\bPCT\b|\bPHT\b|worksheet/i.test(part);
+        if (b && !(sheetWord && !/\b(?:HDH|VBT|SGK)\b/.test(part)) && !(b.book === 'Student Book OD' && !hwMarked(part))) {
+          var cm = /(?:^|[^\p{L}\p{N}])((?:unit\s*\d+|U\d+|[VRGWLS]\d))(?![\p{L}\p{N}])/iu.exec(part);
+          var val = pg || (cm ? cm[1].replace(/^u(?=\d)/i, 'Unit ') : '✓');
+          prev = { subj: b.subj, book: b.book, val: val }; out.items.push(prev); return;
+        }
+        prev = null;
+        if (HW_SHEET.test(part)) { out.sheets.push({ subj: cur, text: part }); return; }
+        if (!b && pg && /vào (?:vở|sách)\s*(?:HDH|hdh)/i.test(part)) { prev = { subj: cur, book: 'HDH', val: pg }; out.items.push(prev); return; }
+        if (part.length > 70) part = part.slice(0, 67) + '…';
+        if (out.other.length < 4) out.other.push({ subj: cur, text: part });
+      });
+    });
+    return out;
+  }
+
+  // ---------- Weekly content PDF ----------
+  // Two layouts exist: grade 2 has a "Day" column (Mon..Fri) and merged day cells; grade 5 has no days (tasks for the whole week).
+  var HW_DAYS = { mon: 1, tue: 2, tues: 2, wed: 3, thu: 4, thur: 4, thurs: 4, fri: 5 };
+  async function hwPdfPages(lib, data) {
+    var doc = await lib.getDocument({ data: data }).promise, pages = [];
+    for (var n = 1; n <= doc.numPages; n++) {
+      var pg = await doc.getPage(n), vp = pg.getViewport({ scale: 1 }), tc = await pg.getTextContent();
+      pages.push({ w: vp.width, h: vp.height, items: tc.items.filter(function (i) { return i.str && i.str.trim(); }).map(function (i) { return { s: i.str.trim(), x: i.transform[4], w: i.width, y: vp.height - i.transform[5] }; }) });
+    }
+    return pages;
+  }
+  function hwLines(items, tol) {      // items -> [{y, x, s}] one per visual line, left to right
+    var ls = [];
+    items.slice().sort(function (a, b) { return a.y - b.y || a.x - b.x; }).forEach(function (it) {
+      var l = ls[ls.length - 1];
+      if (l && Math.abs(it.y - l.y) <= (tol || 2.5)) { l.parts.push(it); l.y = (l.y * (l.parts.length - 1) + it.y) / l.parts.length; } else ls.push({ y: it.y, parts: [it] });
+    });
+    return ls.map(function (l) { l.parts.sort(function (a, b) { return a.x - b.x; }); var s = ''; l.parts.forEach(function (p, i) { s += (i && p.x - (l.parts[i - 1].x + l.parts[i - 1].w) > 1.5 ? ' ' : '') + p.s; }); return { y: l.y, x: l.parts[0].x, s: s.replace(/\s+/g, ' ') }; });
+  }
+  var HW_MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  function hwPdfRange(pages, year) {
+    var txt = hwLines(pages[0].items.filter(function (i) { return i.y < 90; })).map(function (l) { return l.s; }).join(' ');
+    var m = /(\d{1,2})(?:st|nd|rd|th)?\s*([A-Za-z]{3,9})?\s*[–-]\s*(\d{1,2})(?:st|nd|rd|th)?\s*([A-Za-z]{3,9})/.exec(txt), wk = /WEEK\s*(\d+)/i.exec(txt);
+    if (!m) return { no: wk ? +wk[1] : null, from: null };
+    var mo = HW_MONTHS[(m[2] || m[4]).slice(0, 3).toLowerCase()]; if (!mo) return { no: wk ? +wk[1] : null, from: null };
+    return { no: wk ? +wk[1] : null, from: year + '-' + String(mo).padStart(2, '0') + '-' + String(+m[1]).padStart(2, '0') };
+  }
+  // Homework cell lines -> entries (a "- " bullet starts a new entry; without bullets every line is one entry)
+  function hwEntries(lines) {
+    var bullets = lines.some(function (l) { return /^[-–•]\s*/.test(l.s); }), out = [];
+    lines.forEach(function (l) {
+      var t = l.s.replace(/^[-–•]\s*/, ''), isNew = /^[-–•]\s*/.test(l.s), prev = out[out.length - 1];
+      var cont = prev && !isNew && (bullets ? true : (/^[a-z0-9(,]/.test(t) || /[,\-–]$/.test(prev.text)) && l.y - prev.yEnd < 13);
+      if (cont) { prev.text += ' ' + t; prev.yEnd = l.y; } else out.push({ text: t, y: l.y, yEnd: l.y });
+    });
+    out.forEach(function (e) { e.c = (e.y + e.yEnd) / 2; });
+    return out;
+  }
+  function hwEntryToItem(text, subj, series) {
+    var b = hwBook(text, subj, series), pg = hwPages(text);
+    if (/^review\b/i.test(text)) return null;
+    if (/phiếu|worksheet|\bWS\b|revision|advanced|(?:reading|writing|listening|grammar)\s*\d/i.test(text) && !(b && pg)) return { sheet: text };
+    if (b && /^(?:Workbook|Study Guide|Grammar book|Student Book|Sách bài tập|HDH|SGK|VBT)/.test(b.book)) {
+      var cm = /(?:^|[^\p{L}\p{N}])((?:unit\s*\d+|[VRGWLS]\d))(?![\p{L}\p{N}])/iu.exec(text);
+      return { subj: b.subj, book: b.book, val: pg || (cm ? cm[1] : '✓') };
+    }
+    return null;
+  }
+  function hwSeriesFromBook(s) { s = s.toLowerCase(); var m; if ((m = /oxford discover\s*(\d)/.exec(s))) return 'OD' + m[1]; if ((m = /phonics world\s*(\d)/.exec(s))) return 'OPW' + m[1]; if (/moet/.test(s)) return 'MOET'; return ''; }
+  function hwSubjFromBook(s) { return /math|toán/i.test(s) ? 'Toán' : /văn|việt/i.test(s) ? 'Tiếng Việt' : 'Tiếng Anh'; }
+
+  // Monotone assignment of table rows to day labels: minimise distance between each day label and the centre of its block of rows.
+  function hwAssignRows(rows, labels) {
+    var n = rows.length, m = labels.length, INF = 1e9, i, j, k;
+    var top = rows.map(function (r, a) { return a === 0 ? (n > 1 ? r.c - (rows[1].c - r.c) / 2 : r.c - 20) : (rows[a - 1].c + r.c) / 2; });
+    var bot = rows.map(function (r, a) { return a === n - 1 ? (n > 1 ? r.c + (r.c - rows[a - 1].c) / 2 : r.c + 20) : (r.c + rows[a + 1].c) / 2; });
+    var dp = [], from = [];
+    for (j = 0; j <= m; j++) { dp.push(new Array(n + 1).fill(INF)); from.push(new Array(n + 1).fill(-1)); }
+    dp[0][0] = 0;
+    for (j = 1; j <= m; j++) for (i = 0; i <= n; i++) for (k = 0; k <= i; k++) {      // label j takes rows k..i-1
+      if (dp[j - 1][k] >= INF) continue;
+      var cost = k === i ? 25 : Math.abs((top[k] + bot[i - 1]) / 2 - labels[j - 1].y);
+      if (dp[j - 1][k] + cost < dp[j][i]) { dp[j][i] = dp[j - 1][k] + cost; from[j][i] = k; }
+    }
+    var asg = new Array(n), end = n;
+    for (j = m; j >= 1; j--) { var st = from[j][end]; for (i = st; i < end; i++) asg[i] = labels[j - 1].day; end = st; }
+    return asg;
+  }
+  // -> { range:{no,from}, days:{1..5:[item]}, week:[item], hasDays }   item = {subj,book,val} | {sheet} | {other}
+  // "Razkids" book names and the online-practice links of a weekly file (grade 5: "Name: ... (level P)" + a Links cell with
+  // the printed addresses; grade 2: a numbered "Names / Level" table under the day rows)
+  function hwExtras(all, hdr) {
+    var out = { raz: [], links: [] }, rz = all.filter(function (i) { return /^Razkids$/i.test(i.s) && i.y > hdr.y; })[0]; if (!rz) return out;
+    var names = all.filter(function (i) { return /^Names$/i.test(i.s) && i.y > hdr.y; })[0], lvl = all.filter(function (i) { return /^Level$/i.test(i.s) && i.y > hdr.y; })[0];
+    if (names && lvl) {
+      var col = all.filter(function (i) { return i.y > names.y + 4 && i.y < names.y + 170 && i.x < lvl.x - 6 && i.x > rz.x + rz.w; });
+      hwLines(col, 3).forEach(function (l) {
+        var m = /^\d+\s*\.\s*(.+)$/.exec(l.s); if (!m) return;
+        var lv = all.filter(function (i) { return Math.abs(i.y - l.y) <= 4 && Math.abs(i.x + i.w / 2 - (lvl.x + lvl.w / 2)) < 24 && /^[A-Za-z]{1,2}$/.test(i.s); })[0];
+        out.raz.push(m[1].trim() + (lv ? ' (level ' + lv.s + ')' : ''));
+      });
+      return out;
+    }
+    var nm = all.filter(function (i) { return Math.abs(i.y - rz.y) <= 4 && /^Name:?$/i.test(i.s) && i.x > rz.x; })[0];
+    if (!nm) return out;
+    var line = all.filter(function (i) { return Math.abs(i.y - rz.y) <= 4 && i.x >= nm.x; }).sort(function (x, y) { return x.x - y.x; }).map(function (i) { return i.s; }).join(' ');
+    var t = line.replace(/^Name\s*:?\s*/i, '').trim(); if (t) out.raz.push(t);
+    var stop = all.filter(function (i) { return /^(?:RESOURCES?|Content)$/i.test(i.s) && i.y > rz.y + 60; }).sort(function (x, y) { return x.y - y.y; })[0], limit = stop ? stop.y - 2 : rz.y + 160, cx = rz.x + rz.w + 25;
+    var cur = null, label = '';
+    hwLines(all.filter(function (i) { return i.y > rz.y + 4 && i.y < limit && i.x >= cx && !/^(?:Links?|Content|Scan for details)$/i.test(i.s); }), 3).forEach(function (l) {
+      if (/^https?:\/\//i.test(l.s)) { cur = { label: label || 'Link', url: l.s }; out.links.push(cur); }
+      else if (cur && !/\s/.test(l.s) && !/:$/.test(l.s)) cur.url += l.s;
+      else { label = l.s.replace(/^\d+\s*\.\s*/, '').replace(/^Link\s+/i, '').replace(/[\s:]+$/, ''); label = label.charAt(0).toUpperCase() + label.slice(1); cur = null; }
+    });
+    return out;
+  }
+  async function hwParsePdf(lib, data, year) {
+    var pages = await hwPdfPages(lib, data), res = { range: hwPdfRange(pages, year), days: { 1: [], 2: [], 3: [], 4: [], 5: [] }, week: [], hasDays: false, razkids: null, links: [] };
+    var seenRazkids = false;
+    pages.forEach(function (pg) {
+      var all = pg.items, hdr = all.filter(function (i) { return /^Homework$/i.test(i.s); })[0]; if (!hdr) return;
+      var pgH = all.filter(function (i) { return /^Page$/i.test(i.s) && i.y > hdr.y - 8 && i.y < hdr.y + 8; })[0];
+      var hx = pgH ? pgH.x + pgH.w + 6 : hdr.x - 60, limit = 1e9;
+      var names = all.filter(function (i) { return /^Names$/i.test(i.s) && i.y > hdr.y; })[0]; if (names) limit = names.y - 4;
+      if (all.some(function (i) { return /razkids/i.test(i.s); })) seenRazkids = true;
+      var ex = hwExtras(all, hdr); if (ex.raz.length && !res.razkids) res.razkids = ex.raz; ex.links.forEach(function (l) { res.links.push(l); });
+      var hw = all.filter(function (i) { return i.x >= hx && i.y > hdr.y + 4 && i.y < limit && !/^(?:Homework|Scan for details|Content|Note|Level)$/i.test(i.s); });
+      var ents = hwEntries(hwLines(hw));
+      var dayLab = all.filter(function (i) { return HW_DAYS[i.s.toLowerCase()] && i.y > hdr.y; }).map(function (i) { return { day: HW_DAYS[i.s.toLowerCase()], y: i.y, x: i.x }; });
+      if (dayLab.length) {
+        res.hasDays = true;
+        var dayHdr = all.filter(function (i) { return /^Day$/i.test(i.s); })[0], bx = dayHdr ? dayHdr.x + dayHdr.w + 10 : 54;
+        var body = all.filter(function (i) { return i.x >= bx && i.x < hx - 4 && i.y > hdr.y + 4 && i.y < limit; });
+        var rows = [], ls = hwLines(body, 3);
+        ls.forEach(function (l) { var r = rows[rows.length - 1]; if (r && l.y - r.bottom <= 15) { r.bottom = l.y; r.lines.push(l); } else rows.push({ top: l.y, bottom: l.y, lines: [l] }); });
+        var bookH = all.filter(function (i) { return /^Book$/i.test(i.s) && i.y < hdr.y + 8; })[0], bc = bookH ? bookH.x + bookH.w / 2 : bx + 45;
+        rows.forEach(function (r) { r.c = (r.top + r.bottom) / 2; r.items = []; });
+        // each Book-column word belongs to the nearest row (a merged cell sits between its rows)
+        body.filter(function (i) { return Math.abs(i.x + i.w / 2 - bc) <= 48; }).forEach(function (i) {
+          var k = 0, best = 1e9; rows.forEach(function (r, a) { var d = Math.abs(r.c - i.y); if (d < best) { best = d; k = a; } }); if (rows[k]) rows[k].items.push(i);
+        });
+        rows.forEach(function (r) { r.book = r.items.sort(function (a, b) { return a.y - b.y || a.x - b.x; }).map(function (i) { return i.s; }).join(' '); });
+        var asg = hwAssignRows(rows, dayLab.sort(function (a, b) { return a.y - b.y; }));
+        // a row without its own book name (merged cell) takes the series of the nearest row of the same day
+        rows.forEach(function (r, a) { r.series = hwSeriesFromBook(r.book); r.day = asg[a]; });
+        rows.forEach(function (r) {
+          if (r.series) return; var best = 1e9;
+          rows.forEach(function (o) { if (o !== r && o.day === r.day && o.series && Math.abs(o.c - r.c) < best) { best = Math.abs(o.c - r.c); r.series = o.series; } });
+        });
+        ents.forEach(function (e) {
+          var k = 0, best = 1e9; rows.forEach(function (r, a) { var d = Math.abs(r.c - e.c); if (d < best) { best = d; k = a; } });
+          var r = rows[k], day = asg[k]; if (!r || !day) return;
+          var it = hwEntryToItem(e.text, hwSubjFromBook(r.book), r.series);
+          if (it) { if (it.book) it.subj = it.subj || hwSubjFromBook(r.book); res.days[day].push(it); }
+        });
+      } else {
+        // no day column: section headings give the book series
+        var series = '', merged = hwLines(all.filter(function (i) { return i.y > hdr.y + 4 && i.y < limit; }), 3), secs = [];
+        merged.forEach(function (l) { var m; if ((m = /^OXFORD DISCOVER\s*(\d)/i.exec(l.s))) secs.push({ y: l.y, series: 'OD' + m[1] }); else if (/^MOET$/i.test(l.s)) secs.push({ y: l.y, series: 'MOET' }); else if (/ADVANCED GRAMMAR|EXTRA ACTIVITIES|MOCK TEST/i.test(l.s)) secs.push({ y: l.y, series: '' }); });
+        ents.forEach(function (e) {
+          series = ''; secs.forEach(function (s) { if (s.y <= e.c) series = s.series; });
+          var it = hwEntryToItem(e.text, 'Tiếng Anh', series);
+          if (it) res.week.push(it); else if (e.text.length > 2) res.week.push({ other: e.text.length > 70 ? e.text.slice(0, 67) + '…' : e.text });
+        });
+      }
+    });
+    if (res.razkids) res.week.push({ razkids: res.razkids }); else if (seenRazkids) res.week.push({ other: 'Razkids' });
+    res.links.forEach(function (l) { res.week.push({ link: l }); });
+    return res;
+  }
+// HW-PARSE>>
+// <<HW-UI
+  // ---------- Bài về nhà: data + screen ----------
+  var HW_CSS = '' +
+    '#kq-ov .kq-hwbar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:4px 0 12px}' +
+    '#kq-ov .kq-hwweek{display:flex;align-items:center;gap:8px;flex-wrap:wrap}' +
+    '#kq-ov .kq-hwweek .kq-btn{padding:4px 12px}' +
+    '#kq-ov .kq-hwrange{font-weight:800;font-size:16px;font-variant-numeric:tabular-nums;padding:0 4px}' +
+    '#kq-ov .kq-hwnote{font-size:13px;color:var(--clay-muted);margin:0 0 10px}' +
+    '#kq-ov .kq-hwnote a{color:#6D28D9;font-weight:700}' +
+    '#kq-ov .kq-hwcard{background:var(--clay-lavender);border:var(--clay-rim);border-radius:1.5rem;padding:1rem}' +
+    '#kq-ov .kq-hwt{table-layout:fixed;width:100%;min-width:620px;font-size:13px}#kq-ov .kq-hwt thead th:first-child{width:260px}' +
+    '#kq-ov .kq-hwt th,#kq-ov .kq-hwt td{vertical-align:middle;border:1px solid rgba(55,65,81,.1);padding:7px 8px}' +
+    '#kq-ov .kq-hwt thead th{text-align:center;white-space:nowrap;line-height:1.25;background:var(--clay-well)}' +
+    '#kq-ov .kq-hwt thead th small{display:block;font-weight:600;color:var(--clay-muted)}' +
+    '#kq-ov .kq-hwt thead th:first-child{text-align:left}' +
+    '#kq-ov .kq-hwt td{text-align:center;background:rgba(255,255,255,.55)}' +
+    '#kq-ov .kq-hwt .kq-hwl{text-align:left;font-weight:700;white-space:normal;word-break:break-word;background:var(--clay-well);position:sticky;left:0;z-index:1}' +
+    '#kq-ov .kq-hwt .kq-hwg th{background:var(--clay-blue);text-align:left;font-weight:800;padding:5px 8px}' +
+    '#kq-ov .kq-hwt .kq-hwg.sheet th{background:var(--clay-pink)}#kq-ov .kq-hwt .kq-hwg.wk th{background:var(--clay-sage)}' +
+    '#kq-ov .kq-hwt .kq-today{background:#FFF7E0}#kq-ov .kq-hwt thead .kq-today{background:var(--clay-peach)}' +
+    '#kq-ov .kq-hwt .kq-v{display:block;font-weight:700;font-variant-numeric:tabular-nums}' +
+    '#kq-ov .kq-hwt .kq-vo{display:block;font-size:12px;color:var(--clay-muted);text-align:left;line-height:1.3}' +
+    '#kq-ov .kq-hwt .kq-hwwk{background:#F1FBF6;text-align:center;font-weight:700}' +
+    '#kq-ov .kq-hwi{display:inline-block;font-size:20px;line-height:1;text-decoration:none;padding:2px 3px;border-radius:.5rem}' +
+    '#kq-ov .kq-hwi:hover{background:#fff;transform:scale(1.15)}' +
+    '#kq-ov .kq-hwlink{color:#6D28D9;font-weight:700;text-decoration:underline}#kq-ov .kq-hwwk .kq-v{font-weight:600}' +
+    '#kq-ov .kq-hwempty{padding:28px 12px;text-align:center;color:var(--clay-muted)}' +
+    '@media (max-width:600px){#kq-ov .kq-hwt{font-size:11.5px;min-width:0;width:100%}#kq-ov .kq-hwt thead th:first-child{width:21%}#kq-ov .kq-hwt th,#kq-ov .kq-hwt td{padding:5px 2px;overflow-wrap:anywhere}#kq-ov .kq-hwt .kq-hwl{position:static;white-space:normal;font-size:11px;padding:5px 4px}#kq-ov .kq-hwt thead th{padding:5px 1px;font-size:11px}#kq-ov .kq-hwt thead th small{font-size:9.5px}#kq-ov .kq-hwcard{padding:.5rem}#kq-ov .kq-hwcard .kq-table-wrap{overflow-x:visible}#kq-ov .kq-hwi{font-size:16px;padding:0}#kq-ov .kq-hwrange{font-size:14px}' +
+    '#kq-ov .kq-hwblock{margin-top:12px;background:rgba(255,255,255,.55);border-radius:1rem;padding:8px 10px}#kq-ov .kq-hwblock.wk{background:#F1FBF6}#kq-ov .kq-hwblock h3{margin:0 0 6px;font-size:13px}#kq-ov .kq-hwitem{display:flex;gap:8px;font-size:12px;padding:4px 0;border-top:1px solid rgba(55,65,81,.1);align-items:baseline}#kq-ov .kq-hwitem.col{flex-direction:column;gap:2px}#kq-ov .kq-hwitem b{white-space:nowrap}#kq-ov .kq-hwitem.col b{white-space:normal}#kq-ov .kq-hwitem .kq-vo{color:var(--clay-text)}#kq-ov .kq-hwval .kq-v{display:block;font-weight:600}}';
+  style.textContent += HW_CSS;
+
+  var HW = { sites: [], ann: {}, pdf: {}, names: {}, count: {}, pdfP: {}, kid: null, week: null, stamp: '', busy: false, seq: 0 };
+  var PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  var D = 864e5;
+  function dKey(ms) { var d = new Date(ms); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
+  function dMs(k) { var p = k.split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
+  function dAdd(k, n) { return dKey(dMs(k) + n * D); }
+  function dWday(k) { return new Date(dMs(k)).getUTCDay(); }                       // 0 = Sunday
+  function dMonday(k) { var w = dWday(k); return dAdd(k, w === 0 ? -6 : 1 - w); }
+  function dFmt(k) { var p = k.split('-'); return p[2] + '/' + p[1]; }
+  function dToday() { var n = new Date(); return n.getFullYear() + '-' + pad(n.getMonth() + 1) + '-' + pad(n.getDate()); }
+
+  var RE_DAILY = /nh[aậ][nt] x[eé]t (?:h[oọ]c sinh|buổi học) ng[aà]y/i, RE_WEEKLY = /nội dung học tập tuần|weekly (?:lesson )?content/i;
+  function hwKind(it) { var s = it.announcement_subject || ''; return RE_DAILY.test(s) ? 'daily' : RE_WEEKLY.test(s) ? 'weekly' : null; }
+  function hwDate(it) {
+    var s = it.announcement_subject || '', c = String(it.create_time || '').slice(0, 10), m, k = null;
+    if ((m = /(\d{1,2})\s*[\/.-]\s*(\d{1,2})\s*[\/.-]\s*(20\d{2})/.exec(s)) || (m = /ngày\s*(\d{1,2})\s*tháng\s*(\d{1,2})\s*năm\s*(20\d{2})/i.exec(s))) k = m[3] + '-' + pad(+m[2]) + '-' + pad(+m[1]);
+    if (!k || !c || Math.abs(dMs(k) - dMs(c)) > 60 * D) return c || k;
+    return k;
+  }
+  function hwWeekOf(it) {     // Monday of the week an announcement belongs to
+    if (it._week) return it._week;
+    var kind = hwKind(it), d = hwDate(it), m;
+    if (kind === 'daily') return (it._week = dMonday(d));
+    if ((m = /từ\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*đến\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(20\d{2})/i.exec(it.announcement_subject || ''))) {
+      var y = +m[5] - (+m[2] > +m[4] ? 1 : 0); return (it._week = dMonday(y + '-' + pad(+m[2]) + '-' + pad(+m[1])));
+    }
+    var c = String(it.create_time || '').slice(0, 10), w = dWday(c);               // posted Mon-Wed: this week; Thu-Sun: the coming week
+    return (it._week = dMonday(w >= 1 && w <= 3 ? c : dAdd(c, 7)));
+  }
+  function hwSite(site) { return HW.ann[site] || (HW.ann[site] = { items: [], page: 0, done: false }); }
+  async function hwFetch(site, pages) {
+    var a = hwSite(site);
+    while (!a.done && a.page < pages) {
+      var r = await post('/' + site + '/appstart/site_worker_student_announcement/Model', { filter_name: '', filter_data: '', filter_text: '', id: null, ohke_prefix: null, master_object_class_name: null, master_object_class_code: null, ':field_subform_id': null, data_query_id: '3cnvtmo3iloo', ':master_readonly': null, master_key: null, father_master_key: null, params: [], page: a.page + 1 }, true);
+      var ents = entities(r.j && r.j.data && r.j.data.body ? r.j.data.body : r.t);
+      a.page++; a.items = a.items.concat(ents); if (ents.length < 20) a.done = true;
+          }
+  }
+  function hwOldest(site) { var a = hwSite(site), ks = a.items.map(function (it) { return hwKind(it) ? hwWeekOf(it) : null; }).filter(Boolean).sort(); return ks[0] || null; }
+  async function hwEnsureWeek(site, monday) {        // load older pages until the week is covered
+    var a = hwSite(site), guard = 0;
+    while (!a.done && guard++ < 40) { var o = hwOldest(site); if (o && o <= monday) break; await hwFetch(site, a.page + 1); }
+  }
+  function hwWeeks(site) { var o = {}; hwSite(site).items.forEach(function (it) { if (hwKind(it)) o[hwWeekOf(it)] = 1; }); return Object.keys(o).sort(); }
+  function hwDefaultWeek(site) {      // this week if it has anything, otherwise the newest week that does
+    var ws = hwWeeks(site), cur = dMonday(dToday()); return ws.indexOf(cur) >= 0 ? cur : (ws.slice(-1)[0] || cur);
+  }
+  function hwLink(site, id) { return '/' + site + '/appstart/site_worker_student_announcement/Viewer/' + id; }
+
+  // pdf.js is loaded from the CDN only when a weekly file has to be read
+  var pdfLibP = null;
+  function hwPdfLib() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return pdfLibP || (pdfLibP = new Promise(function (res, rej) {
+      var s = document.createElement('script'); s.src = PDFJS;
+      s.onload = function () {
+        fetch(PDFJS_WORKER).then(function (r) { return r.text(); }).then(function (code) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([code], { type: 'application/javascript' })); res(window.pdfjsLib);
+        }).catch(rej);
+      };
+      s.onerror = function () { pdfLibP = null; rej(new Error('Không tải được thư viện đọc PDF.')); };
+      document.head.appendChild(s);
+    }));
+  }
+  function hwLoadPdf(site, it) {       // one download per file, even when the week is opened again while it is still loading
+    var key = site + ':' + it.id;
+    if (HW.pdf[key] && HW.pdf[key].state !== 'loading') return Promise.resolve(HW.pdf[key]);
+    return HW.pdfP[key] || (HW.pdfP[key] = hwLoadPdf1(site, it, key));
+  }
+  async function hwLoadPdf1(site, it, key) {
+    HW.pdf[key] = { state: 'loading' };
+    try {
+      if (!it.attachment_file) throw new Error('no file');
+      var page = await fetch(hwLink(site, it.id), { credentials: 'same-origin' }).then(function (r) { return r.text(); });
+      var m = /https:\/\/id\.aschool\.edu\.vn\/\d+\/appstart\/reader\/[^"'\s]+\/cso:8:\d+/.exec(page); if (!m) throw new Error('no link');
+      var resp = await fetch(m[0], { credentials: 'same-origin' });
+      if (!/pdf/i.test(resp.headers.get('content-type') || '')) throw new Error('not pdf');
+      var lib = await hwPdfLib();
+      var data = await hwParsePdf(lib, new Uint8Array(await resp.arrayBuffer()), +hwDate(it).slice(0, 4));
+      data.state = 'ok'; HW.pdf[key] = data;
+      if (data.range && data.range.from) { var mon = dMonday(data.range.from); if (mon !== hwWeekOf(it)) it._week = mon; }   // the file knows its own week
+    } catch (e) { HW.pdf[key] = { state: 'error' }; }
+    return HW.pdf[key];
+  }
+  function hwWeeklyText(html) {      // "Nhiệm vụ cuối tuần": the lines that start with "Con ..." are the week's tasks
+    var t = hwText(html), a = /Nhiệm vụ cuối tuần\s*:?/i.exec(t); if (!a) return [];
+    var rest = t.slice(a.index + a[0].length), e = /(?:^|\n)[^\n]*Cô đính kèm/i.exec(rest); if (e) rest = rest.slice(0, e.index);
+    var out = [];
+    rest.split('\n').forEach(function (l) {
+      l = l.replace(/^[\s\-–•+*]+/, '').trim(); if (!/^Con\s/i.test(l) || /https?:\/\//.test(l)) return;
+      var m;
+      if (/razkids/i.test(l)) return out.push({ other: 'Razkids' });
+      if ((m = /(\d+)\s*link/i.exec(l))) return out.push({ other: m[1] + ' link luyện online (cô gửi trong thông báo)' });
+      if ((m = /phiếu[^.,;]*?\d+/i.exec(l))) return out.push({ sheet: m[0].charAt(0).toUpperCase() + m[0].slice(1) });
+      l = l.replace(/^Con\s+(?:bắt đầu\s+)?(?:hoàn thành|làm tiếp|làm|đọc|ôn)\s+/i, '').split(/\.\s|\s\(|\s(?:và|để)\s/)[0].replace(/[.\s]+$/, '');
+      if (l) out.push({ other: l.length > 60 ? l.slice(0, 57) + '…' : l });
+    });
+    return out.slice(0, 8);
+  }
+  // Story Fun 1 / 2 / 3 supplementary readers: the cô shared one Drive folder per book (book, audio and answer key)
+  var HW_STORYFUN = { 1: 'https://drive.google.com/drive/folders/1QPJDOK52mZrCsuuirsjGcYtjnAgfpe4U?usp=sharing', 2: 'https://drive.google.com/drive/folders/19nNZPmYhbBRhqK5_0pT9ARgMldrXIGI0?usp=sharing', 3: 'https://drive.google.com/drive/folders/1eJ_8TTtA2tLVQ-wEMHbhnhSkiIlVx864?usp=sharing' };
+  function hwStory(text) { var m = /story\s*fun\s*([123])/i.exec(text || ''); return m ? { n: m[1], url: HW_STORYFUN[m[1]] } : null; }
+  function hwLinks(html) {            // every link of an announcement with the words written in front of it
+    // the address written on the page is what the cô means; the hidden href is sometimes a leftover from last week's copy
+    var h = String(html || '').replace(/<a\s[^>]*?href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, function (_, u, inner) {
+      var shown = inner.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').trim();
+      return '\u0001' + (/^https?:\/\/\S+$/i.test(shown) ? shown : u.replace(/&amp;/g, '&')) + '\u0002';
+    }), out = [], seen = {};
+    hwText(h).split('\n').forEach(function (l) {
+      var m = /^(.*?)\u0001([^\u0002]+)\u0002/.exec(l); if (!m || seen[m[2]] || !/^https?:/i.test(m[2])) return; seen[m[2]] = 1;
+      var lab = m[1].replace(/[\s:\-–]+$/, '').replace(/^[\s\-–•+*]+/, '').replace(/^\d+\s*\.\s*/, '').trim();
+      out.push({ label: lab || 'Link', url: m[2] });
+    });
+    return out;
+  }
+  // Raz-Kids readers shared by the cô as one Drive folder per level (file names are the title without spaces)
+  var HW_RAZ_FOLDERS = {"Aa":"1rtGR63FIz4eNcyryj7Ml5ytXbSiyUAPf","A":"1r7gGx-X9H1ZRME6aRg_yZfLPmVo69ypV","B":"1UtP5C8SX0L-J9kzzPfrXVzHNIGRC2INa","C":"1LV9a6avH0bFOIKeldOy6VIVrxFX3FpMp","D":"1TqylsA4oXD0rZIggIVCG8e6xglTqte6f","E":"1Sx256Q34OknSjrmHDHuHA3MfN_laGmqe","F":"120oYFVSrxQkVX4R7GrOHTYtoOX3Iv5Iz","G":"1u6g9POog9sZySB9l0eOW_5w-ucnF_ajl","H":"1Hsw_QXYIAUFbMur_pb2SpinYWnpdiItS","I":"1EBV6W9SORiqRXzhvpm1HLNTyB0CXNa5q","J":"1cHLoYVFGF4seWOtyX-g-hmNskld0yW4A","K":"1IF2_878q7uIEHQBeV0xU9vgJBQ8pqe64","L":"1JyGTUn_70jTxikC9eg4Cj6ulei6Swz6K","M":"1SFcWqDymkPDO7nqOYhJw19xeks8lh8ow","N":"1xmuvClPPUcZhj18aoKEo5QKFQmysKffd","O":"1-DqdHsYLyzVmPJeRh3_k6ZPRQLFh_WpC","P":"1rVNLPGHrT6BNtyHzj88kbayJmX8W0E1p","Q":"1MiPGRhBhlxDeYKiKSyufGwNu3vukvLI4","R":"1sm636rt7y9hT-T_siV7IYjON7zYn3Rmh","S":"1E3EkyA8v2xmDuZC8oR2A9kK2KUE1Xxma","T":"1IGiDFSBj_cDh-zHC4s8pdeeDjHiQ8DHA","U":"1Qj9IrLXz2_2X928uA4A1p1qOPvsMpYD4","V":"1N-gc9uF9RprYLgyN9brjSlii0Qk_2En2","W":"16dxTTFZmK5q75_rTqEV3eBgdc1V2o9J6","X":"1-YpgvP8NsyC-6VZ7ETQ3QbrZYI4WmaHi","Y":"1jf0t2rDruOdB08_abtfPdYcKZwhKhxBY","Z":"15ZepGPavlJQt4OtbxzGZ1_7f3RYG7sHn"};
+    var HW_RAZ = {C:"abbyandzots:1EFayoQnIlgFFEC-IC5Q1xqyhgvefJ-uV,airplanes:19ea4nU0pj6weUhHywaYTgZANwJRJSjVp,allaboutearthworms:1nUrk0wEKMjVw8iqDdYdyWrY6vCzHoxGP,allaboutpenguins:1VGHfiRYrAD1Rxyx5Uq9_M0e7bjvXdo0W,allaboutspiders:1-gsM9AreO9uOTQ0txe7FToQBGJAIOdqP,allieandollie:1ShO72gntw5RsZGt4585Gn5PXtWRJCzpn,animalsofcanada:1Wo25Hx4n0DhZHeQ37dPd5U5xH5EIEag8,animalsthatsting:1Qw6SEKTLJjewXXRzElIZRNnofsT9-LSG,appletree:1m65tPTB54txIVAHVJ9OQ3icmdZTyHoJ9,areallpeople:1ivoHg2U5v6S56d6sMX0PVZld5DTyvw00,birthdayparty:1qHk1vvy8EL9VBuG6m7eF7Mg7kQx3HqGB,box:1x6WFweAlerPv4V2W9ycqWchugM3DVQfU,buildingroad:1X-yUxr6EThUsK29axmp8Njzxrq-g4Ahm,buildworld:1pxQcjobSBkbmHACrq-FQ_8NHkgHhd5fF,busyatschool:1RZKN-TlpXwFAmyja29ZrNUVaON8Nm0-q,buy:1_wh4zhrr8C0siLFEH525YrTLQTVM5jX3,cityshapes:1f15Pi-BkklRe0eopg9YelTDyG7h5HsJI,differentkindsofsharks:1jxweaQSEyz9n-2OCmNQAW4CSFyEJZvMz,easteregghunt:1CiKQSuQU2Yhkd0Yuk_53J3wHTiCmdUbI,elephantcarwash:1MZRpJPq7WlfM_J0-w3dy1nUxuK6QaO3z,fall:1SJfBWZVk49CKgk_1WjXXKj_l8-UCh0JF,fallfun:1Ocwc1q4p-dariaIUBNBExW_NYqr5w2-E,feelings:1qebzIriIH7OErekq7wiKyfZWmcgFDHlR,festivaloflights:1Qs2Dx7i0KyGlJ1qJhEHnRcvaXxKOBK-E,getin:1j7NZukxQf-X06JebDr_jhC3QKBxJF-ST,goawaylily:1UGT9fviDkU9Y-uNNBn3-nt96hYiqhK4a,goingaway:1EhaTyU4IqG6b6afdOzwZ6_msvNvnxp47,howfrogsgrow:1mnqHtvYxIuy3shSI6CPUqZUYSP1a0qKA,howmany:1ipyfoY0uNvNBgmRgrxBqHzMmW9dwhpOc,howmanywheels:1rzcbynVqDlmsdqLnzHNBelayTf8cLlo2,icanbe:1iMgWBPHdPEpp5YAAGww2Bw1ZEB26qTwy,ice:13oNUe911smuuEeZpG_Rbi1ghEKmAu9fc,ilookedevery:1aewpOvpfqeTNFgLUPjnzoJRFOn2vC6DX,iwanttobecat:1yo5N4Td53aOS53cIffBPQHcZTLAK-q4z,iwonder:1-z6x1vyFMwDLI2XfE5645vIDQYSx6rob,iwont:1G4J20Z3Cft1qy0OPkgfl2-kbxJqERK7O,jackandlilysfavoritefood:1Ic5dH9CUmvYCWCQAS9zMxQZA-BmE45rm,learningaboutpast:1JS1pr7mlH_V1wjdOLplMOcOV3BK97vs9,learntoswim:1_9jp7x-uFY2Oe1IsOFFz0BTyphTdlAPO,lucydidit:1qv0T-mPt6HJiXmINSGs7kT2VAtjSpGo0,machinesathome:18yO2Tkj7fZ9zB9ddt240XR8iiY9S9xuI,makegoodchoices:1vtYVOzD6RA4SEh3l5jZ4oTsGchiRLLXY,makingmusic:1lg9OR7JdxP2eMFO5-MEhCmN92cjWbP8Y,makingsalsa:19qKtjdh8lD7InEbT6ZUBcGK3cwCfqazh,manykindsofdinosaurs:1AkF4Pxvnp5zqLJJOtLQEzBtdlPTSA6PD,mashpotatoes:1W4jW15UuEZj4h9MEgEa7GtSHc34J3pXj,momsdosomuch:1dpSABAHD1GLztozXpYFcJZkMLpG_gaX7,mongoandcutie:1W-7mTlROnXG644RtrP-fmtm9a4rLRPfb,moon:1cROl33a3BVx_3yv4cjEVV2oVDHP7RjSA,morebabyanimals:1NtStC_0wACdnrHU7XN5s90kTjAMAYSLH,myclothesaretoosmall:1yFbreJEQc82wIc1kqA39ij0HTyWFm1v-,myteacher:1AyRQ_IPWz9SbYJMD3YS2K5ndTnWUSsWl,mytreehouse:1gZLUfD8yK3SuIc9bBf94gLXvVP1uw_7k,newagain:1XieS1XhJzzwdDjBpBb0ygynW_bnbv4aZ,onestubbonhorse:1-r1lQfpa96JiGnlIcnlgTZdi3tyFvVHN,openclose:1fKC-36kcHVXlblAqk4T668Y5rX0DnV84,pickme:1RNd8K810HZun55eJF80WA3_SzFC-oxs7,placecalledhome:1KCgk3fQ0uq_noKE5Kx_b9pA3Sh-oCnES,quietorloud:1oCcdb3KYfbIX6NPJ7hAZOgbUaD5JXZ6A,roadtrip:1X9cQjPg_v-0l-8n6ucd44wYOMKWbYcU3,rocks:1iYvh8Oo828wYXFEuAcH14QOQlSFbFgMd,shadows:1X0jnbWkm6ByZZkkKZqL0nB43jU9GG1pT,shermansureisshy:1vxDxCWAdGjkHpWc2b4jAVOpqf8mvq1l7,snowfalls:1b5gDW02pnt49A5fHwXDGdHm7ooXIRUnK,space:15LPVBrVlcvxna2yA2b9L_05y-C5BKJub,spiralsspiralseverywhere:1oC2D5ElZZhkcPUEbN2ZVeiYN6HCtzelN,springcleaning:1J2eY7aqZxli8NRbQoSRdqjQJk_nnAz2j,strangeanimals:1ubEswUlpIeXHrFI4mv8azqaCPjy5m7y0,takebite:10-Dn-1AAD8maFpcQMitMGH7DsChFirfr,takingturns:1J_C7MTv5H2Q0e8GbTydqDRyXk6WCA3t9,teethbrushingfun:1C0IN8YWqLVSSYS9QZPqV-JxtUvpsPYzx,thatsfruit:13j6l1iBlnJ38ZIgBnT2ymjkacshn2TSA,thenandnow:1avPQMPsVJEh7b-KlMGGgHNlx3K2ynwaA,thereismouseinhouse:1vU78bSo0OjwT7ayG9M_2ie1uVSeUMgpZ,toohot:1sFFrs2lORID3qAVvnJwhFqGhVgdvN80v,tools:1rgZn2sm2DxSXF3ZKFs6zG6U6VGdRxTYc,washyourhands:1_ms7P0xkk_0QlsHYalQVPQd53rNOdRM4,waterfight:1lOPFuVQ7V3WS-N0MGMzln_nq5Kv2S-FA,wecount:1OvoJjHr7XG9SrVUoPByScJp4uKtZz_Tc,wemakesnowman:1HmTxzF_nG0AOG7O3nkNll72reXRvM7vG,whatanieat:1plVFEzaaIl9Ukxq8XoJCObOmwDU3mlhx,whatatzoo:18f9OqNTjyN0nKvvv_wW4B1_NcWy7butP,whatcandraw:1EaUdfnsGY2M19M_1GCI3fYIdHOaC5OWd,whatcanibe:1BxiCddbvf4-Zrv_FV4sPYTQJy0VTZ2cY,whatdoeswindmove:12GFoR-4jcsSbvUWYVEkbLiGd183G8Dy7,whatdoiwear:16uUCmeCVQjVs3kBz9W86TZk68OKs72MW,whatiwant:1YTkE6KWqhzphFaFHNEaYLH2MR41g6M1c,whatsbreakfast:17GDaxz00pcOobUnPBaaO45yXwLGRzb4L,whatseasonisit:1ampvU1HFEJ0NhOtT8r_skS8r7frkIqar,whatsmyjob:1bnv_1ckKpp8gbXvewU5ZshDv2n6IxLfs,whennight:1Ljv8hkMh1B1d5nCzkeLFKzNUWzOkTfOB,whostolenorthpole:1dy8y0qWvzdB5N9YDWni_XaVGIR96xwMo,whowhowho:1xLWZqjQCT60M3END8NR95EjCmD36tQFv,winterhats:1yP3hPHBGP4qzB8-ZahQf7nD4-cf0snYv,woodsybandjam:1bgcZM8-mSo2s5S17sn-9MCZEHWMEbR7J,yummy:1YIUfxTmabIcJNItYp2yeVzOGVMFHIG1i",D:"allaboutfoxes:1Hoe66HUeRj17wv-cAQ0Lf8IpCr6ux2t3,amazingplacestowork:1Lzp8fwb5GOxt9GGA3Hw4PBAlkI2rwCv4,animalcostumes:1T76Kl0a7HKGZ474MjsBCP_-cpZQ8YvL6,animalhorns:16c0C8NgGZQPnFqQMJgHrcO9n5eVDqyjv,animaltongues:13ZchPEBMj6ZuJi04J2z5G18zoX1upmkw,atfallfair:1Gt_JHM9a7tKAGm84v3t7bxkhgjPoHfYo,atlibrary:1egx-9li4MKgTI_a2Nu3jpseAA3lNTLGA,backyardcamping:15czJKI7Dl9qD_HYkJGJF5_3HTghcmQVo,batsdayandnight:1H5TAy5Tz5pW64fa0XPakT2vGUDGoKM34,becauseyourecycle:1Q_5nya-xpR95ul4MdMOLB1Y1J_FoRJnE,beesfeedme:1ASov5ja6JHTVXitTJqjn_m6_6V5SgJ-z,bestfriendsqandu:1YQ6JwpzC5OWyPGijWExtj2HZBN7xdO7E,bubbles:1a38w2pTOHcefaGq89QygKb2qtNAAa6Zw,caretakers:1_x6_hb-QYNmM0bRDVo6ByhvRSWiVfoyQ,clouds:1UDnLjdgewtcegSTUO86vikGuZeOzvv0f,commhelpers:1WczQWb87CCToX0oXoMt-XFYR4eH-pzAb,countryplaces:1Kzu33vYgEAq299tFkiWI0lu0zefyZfrF,cranberries:1LJLf2hWxHpsqnDDQqSTOsW8qn6QPrppo,daydad:1Q-VHCgb7NKjBPMDSugu5OBs73l9Ld24Z,dollarsandcents:17PnUSHm9mCJDpAJDsyb1K05YhRqthsBk,donoteatthat:1muxpcrTt26GTXvwhtAgyuSee_dM8-t7a,fog:1IiIIH-MjYPTkAAcLF7RkEijh5PZ-nVoV,frogishungry:1T8T5_ZsfPiI5xbtOUURuO1ZMTzTtkyQj,futureflowers:1aQWaIT6yD3brUvUoxcghR1XGMJMhCTSk,getaround:13xCiF5-CZmUoHrxhmEURuT87AUmXDtGy,giveaway:1f8RCJL8NNDzq7gkXQk7gLFmBNaxvb8LD,givethemback:1TpxJIC369RnUYpII2j51r9vpp1k_j5aQ,greaterthan:1bDsqGEOO7fkWMkzgok7jwHDc87dmBNJX,growveggrow:1OfmKnBlcYxGk341_v2Y71UJmPNmCRTGO,hobbies:1wZrfE2WfgQQ7fWRYntYP3vfVtfpY8gEK,howdoswim:152nlA9nlqQ7s-OxAI7EZ6J3GchIgaIju,icount100:1UPWiQA9R4lhs56SAzxATDIL3VjlugIV4,ididnotgiveup:1NE32OrHfRu4_9naOj_7TPRrLsbiW3lUQ,ihide:193LTB_nlRNrjZOpjEslO0_CUCieDb8PX,ilikemyhair:1s1YhEmXmtAbrHc3Ru7yY2OpxCnOfg6dO,imaginebeach:1_m_3uczzl-oNFYJvrW82GCby8KNPAQrU,ineederaser:171X6AM6TfgayCCMjNKMvkNKobs84eYEd,insectwings:1CuBim5CSNzYXYyu2t8X66hIkr4WjT32Y,justtrim:1haa2Ks2i0PYW_9jBWeNuRKm2XilIAuma,katieandkatie:1vQKhbvfY3AqOv3nALKyrXJ1mZJRTELF1,lessthan:1OYwLF6KU4nU0twoUWDEymr73zKdXnjT-,letsmakebirdfeeder:13OX3KSeNNHbMnvs383MKFZKU-p8Bh1oJ,lilythecat:1if7wowMZlTV6Ctz-jrehbWlqIPIEXO75,littleloon:1Gm2SGdFy_p_XJOKgfsbyQNV_XBWiPSJQ,mariashalloween:1tPmggUl2WSwnPgfcGwFKQCN3h_3RRw48,mitten:12uuwz78oIYFqrrQ1TOcWlcLG7vODMro9,mudballs:1pHjZxDLRP5BtaKIHeF0JDruUYeNxWARS,myfirstclassplay:1-U9-eqjqlJI5TynXMjb_mROymUno2t3L,myneighborhood:1zTU14ADY-UNk_27JPA276w5ORdzb60GG,mynewcity:1fUirb8em7qjO2thfXkNGM7IGd0sWonCo,mynewschool:1OK67SDIz2YyDZsFZXU5uLht_m4ucy88j,nolilydont:1ku-EvTbqVADCyqsB4wfbMdZpd2o8br8l,nothingscaresme:19_ApF2PNcDCV_EcnGlO6icon6tDPxjMB,ourgoodnightstory:1qJ0JaEP_GqURlO8AKLW8jdz0E7TIW0xN,pickpie:1IQbo6TFESE5WXYijQ7Tbkavo2nK4_pxz,pillowfortpassword:1pvcgYNXtX1uVCL991_HD4-NEBdMkku7z,pollygetsout:1kNogVBfT-GY6aDAnYtJx-G-VkWuCmqqQ,reindeerarereal:1cFmDJlbPnV6eEWaGOQ187d38g1PCNwyG,riverotters:15uyCS4TB3yJDLc2nFgcqDSrqwDxEamwf,senses:1ZW2KwLnwhYkrjkpmOgrM1jnxczeAXbaz,shaveitoff:1sy7cmbY3Op5F8gFPFEb1Hgfa8ShWGC7m,silentiei:1uj6CGjk2X_y0GRa1gEiOEzq-zE_WWnxJ,skyfall:1zvS59XTcya1bqYHYxFCqUku56XUWQ2Th,skyhigh:11J06BFrr-9uW3O2tNvVYQoFc3u8sI4T7,somanyfish:1dc67T5s7SUzvI75rVIS41dZ92s_cp0JF,stonesoup:1ofEjgukWQgw8GQSK9TgezoaoTj58A-g7,swampmusic:1KLW88gY87YmE_jS32l9HhozMAZjcaNli,swamps:1lURa6Rln5f0K9MmRCkOep9804pi6H8Xr,tadpoleteasing:1qhCt5XgoXlXZtfky7GBkFsPsuaO49yfu,thebusypond:1mKWfZlL1twoWd2UJ8Dwnoe3vGkNwlrUg,thesebees:1v4N2rtGooE37_75euLdzmHyQygkJCEwo,theteam:10pnZxu9mDGydmIY5oRUlDV1UYYEVvj8f,tootsiecantalk:1QwJ44vqV7TSvTJNulD2env3mdtcEfgW8,tothestore:1YBDQ1yidwA7Z5UbO_SoUQVigClkekLnU,tothewoods:1eAHse8wUNrLcn-EmdHgbFfnM1WCVdadx,underthatrock:1iUdNin_n2gQh19IPkbVHDHezDT9elYym,wegoouttoeat:1ZL5Sp7-wWJbqwaTcWyTOX2ebsMKbGwos,welcomebackbutterflies:1AFLxoGcH9v1k-zI9IZhx9ax9NjXJt45s,whalewatching:1uHIHaIzRdE9fHC4-WOkq-juGkeTu8Hm8,what:1CgyvvRu9wS12-L48IgxTbMpYoP0b3PlC,whatdoyousee:1vuvWqJRLbe0VIzbYlizOvrtxu0hPEYGK,whattowear:17HoRB5u8iHl67og0uM1UKFIhiKWcMdNZ,whereanilive:1GlqO9E_eHD92S1gsIrTpgCz_7V7JXIP5,whereplantsgrow:1sJaMjsuKcrdpIPgMrns2qEVN4GUpHugp,whorunsfaster:1iU7PUecMUMZ0rSPhT3X4WEu_hylEKo9U,whowantstoplaybasketball:1voBEszpoGxnaI68QuAVt2XbiiNGnJHSJ,whycanti:1oDMXK67ydiBTaQPwCZe_Iy-AE6tFoOWG,whydoesandoctopusneedeightarms:1vT2WFeY_5p35CkOAJ1CCQqPTr1zKdSJd,workers:1i_Bbrgtw1hALT_KiTEPlr_GupK8-lsMk",E:"alivewithlight:1plsy_BWKBqnZQ-jEYRLsvvNMxUHyMNTK,allaboutcoyotes:131fA2V3BfrgGYeUwA1CkRvvJGZZIy9ht,allaboutorcas:1F0Y7eqMtf5v26TvVnhovq-RsmMVDdy9v,allkindsoffactories:1jYxm5ODTu7KvT2oqh3UIoawmqirD_QJU,allkindsoffarms:1lSxU_5bVmbaEgoYNgGZTFxpaiLs3Ffb-,allkindsofmusicalinstruments:1P5TA8ajfACDYIusnjtQs6sowrKUvzkfe,animalsanimals:1202ziKoHtDCg_nmdx2oDsSner7bXDxhK,arcticanimals:1XiDaH4Dl7mOaz2jty2JMu2p8n7zuOgd1,atrodeo:1fIH-HiafhHgyZvtJdbDLcmHJuRs6sRad,avaisvegan:1GqtqS_2Mx2SOZuYt83PwyXwAIQj29X-G,bathtime:1jCuPXTAwd5oV9Hs5vY02rUPZigdS5DQ2,bearandkanga:1s_-lGhIZn1z3W_Me_ds-k1NDOFB8zkjw,boywhocriedwolf:13FzFiJ4xm8DRQrn8z2TnfihhicQod2ZN,brothersg:1F5h9E42wEKAWs2RzPI30YLUGNt3rfYE1,calmingdown:1-OVmFEg-PZrpb0t7hA4kbbBbq7GoZ_l_,caringearth:1rFaBvCUyJoCUyGY4WP4hYt-oSZoEbJt5,carlossfirsthalloween:1s2W7dfdB-LZYp-CD5yzSYYYAUgCsPUSk,cityanimals:1so1SaHXTbiPsbUsKjeGE2CltMDP4vhBW,cityplaces:174mM1x4d1yXLL265Q4OwxS0kKeMV62w-,classpet:1xjsqh5CXACalvuQbB6DDSZp_m0jukSkB,classpets:1fwD9tQ5B_OW8w4E5K9r3MLd4m5Mn0YyP,countryanimals:1AykeKMaKJwM3ID8rtitHIRHkHT09e22T,crazycakes:1AuUhB-9zhN-bEnoHLm8XDWL1CyuSY-yL,dayoffirsts:1s9Qs5WoZmC8bayVaNbe4Zc3dUzd12a0X,drjen:1rju7lULidw3ZIIfByyu7BkHa7bZuE7Gl,fantasticphil:1xx_1p72xRFRKPrM2cYYAWFbB7YBIG_7r,fathersday:1SVq86U3qHB9yL8pcoFp9QgB2lLb9qipa,firststrawberry:1a0VdtYQ0UA2ooTFlQIzEuVW_2NoTH0v6,fivesecondstoblastoff:1mKhGkAWq3jqsm9c2dOKjgQZWFm9Zaxy5,foodtrucks:1BT8zGpiHy6vAqYK0XtBCFMhE_LXc0CTP,fourseasons:1ThnaCSO4wMxkFK5Q1lgLBLnJNGvwBYbl,getreadyschool:1ZkfnW3oD3tKmY0XCUsa-z6qkqt42OmjP,goodbyesnow:15f7TGAz6VFh9s1LsmOdHPo090s9YEkch,grandparentsday:13b-3JZJTe7RFYqE6ChFoSdQQDMGo39vG,happybdaysnag:1Frm6NMUws-PchYsxzUs7yh7HP8oS98-K,hooraythefarmersmarket:1jGpNO-uK_2Ykq727AgAyRCTQG6LNiufv,howmanyteeth:1Ok7n9NDFkGV7B8IwzF0E-ga2tCgkC_nM,howtotieyourshoes:1GZeBV4eZnmC3At24X53mZVowrjRfMfVs,hugs:1Y6HgKcCGo69FaTjpUkmn9oLxpmno2Ib0,iamthankful:1HNx88-Nxd2MvQL4YSj8XPe03fWcYxAaC,iamyournewplant:1sbAEypymcNFn8KYmaR6DjRwUg9UUydON,idliketobe:1xt0kA6wRn-BjJXyPyLJAa9eKLs1jWM_X,igrowup:1pCrZBexpc2yFeFMHzViwHJL1e3SPWsWw,inthemountains:1iG2M25WhqUJrIMwM4Zajj8Mvk490nX2i,iworkatstables:1AuKQWgUPN5zWCDJKT87-0p5lzYr3WYOW,jobsdoatschool:1cal7KGIH6dzDwf1UuOeK_HL7LvLusdQv,kadenskwanzaa:1KC12yYPqCbHy3E5irfC56yaAPet7fo8V,leaningtower:1L5eY_Q3iWmHTrZo9_WkSdH-9D-R2RkzS,letscarvepumpkin:1PfWl7B3go7KwOV8kgvVN7iC1mMltj3li,letsmakelemonade:1nDhU97t5e-s2FPWNx7WChpXOz_UqrqdI,lostandfound:14ArrzN8TB79r6ke5XPkmkyUn8OourpC0,lunchboxes:1csXBKfrDPBzhicHnJS12d1us1gRQzcDw,maddymarch:10bz6D4bfEqlxgvpablEbjJUB9gpHEnqw,maketreefriend:1EAzWagu_ZtboasiXymJJrZH2kYJpHsnY,makingpizza:1Uwa0DClJ0sBITEgvXDI3Fjq1JPy9vCXC,muddyboots:13sFkpJzeN7C-t-izL6Oi0OseM3t-mu-F,notenoughsnow:1sX8mgMmWnhtn-w9lXRsfvwLvAd3BW39H,placesplantsani:1qCxWkANf0btMBrXCKjgWlQ9HOl8JWs4Y,runawaysnowball:1pzMLIZOjnnIw0_yCbZbc7oNMYntYEKNS,saycheese:1Er35Zo-Rs2Cbgv8KPGbvz5Ef_ImK1l9t,sewwho:1TS-izeXhKP09yxxGX4HgXuoN4XeG5DwI,shapestidepool:1FFQmZ-J06yxtxDCUUUl5WAjsUMt7xhcg,shoesmenwear:1Grzl1o7fB8FdijgUjRhJMjNK5hfC9sLi,shoeswomenwear:1C7DQi3WMeaKuCGCXEmDbNYAyuvHdWlLG,sistersc:1GMVBhX8M4vjOz3BPNhu11fWcgGT9F64J,skateboards:1RD9NM_deGLvlMUVhuePe-98LXIzXTwxF,slothwantstosnooze:1J5Tc3wmL5SGhCvEh5pyEoTp9YG341FlT,stopsnoring:1OBVSPfhSWorof7ehUZr7CQGiPoUYTHbv,sweettale:1h5xpYLFCABqRPCkx_NZ7Spn93ptFOjKc,thecontest:1oAu91fYqXjYcfZldaDtgOVe706Y-jKUl,thestorm:1ASCTNb3ijf2Tn6r5bnOB45Etm3UK5v0x,timebed:1C9uy0jJTuUB6sQeE0i9XIOC_Iev1BIEU,tinytugboat:1vpco4DI1XIH9NaOZfA4u5l_mvIwCbpXI,toomuchwork:1EEcFjOhSOduAQONDAt5uIu3QDhBYJC6g,trytryagain:1_6CGT2iUNi_lJBd8MMuLF9tvBvdGEfvb,wakeupbear:1nA0JM6ZN4TY6MME1350Ki9Wlfdna_dk0,walkawhile:1QTWdpcY7-LTubLfx4_-TM7HdEL7M5J9c,walkwithmom:13pZgLRUl2jRslyMB82g3J7qbJF0Sa36V,wandasworstday:1RmCFbTWxCE8FzFiFfbzxQm4Wx-0sFji2,weekwithgrandpa:18uDZscUWceP3LzviPNcCS-a39L4DzUUW,whatisinbox:1NmPL1ox3Rjc-GGDRVakYB-7wk0IEyrcb,whatsfordinner:13IDYZemk7XkSN1TlKfWtFIlRyfoUV_Wr,whatsinthatpouch:1cksqT6Cl6pBu3OzkrMylkUFVXXORgLKb,wherearemythings:15ef4GgEaqNCDT6n7W45elKBbgDQF-LMa,whichtree:1w5-diFdezEOlKBJ_DhoQgRAaob6fHMj2,wintersports:1XpIfRdbE_MPnlObG3mJKya4wX-L0KTXQ,zotsgoestoschool:1JT23ow64VSEsAcDtvVdoTmCvnKs8wQH6,zotslearnstoplay:1y0lq7TqYDXHIPgj4CrCJWBMy9rUAS0rg",G:"allkindsofhomes:17pn0CS8jphStnUkhCnNj5SVuFlM7386E,amazingmummies:13SnqKW6xW9KeayZ0sVWzB9e7wAFTFbo1,americansymbols:1crIVTdIPwP-4EDtSK-l_uoZBLQKdc__J,animaleyes:1VlRl7ARYcv0aDLX2Da4fgX0YlsBX1zhH,antsantsandmoreants:1cIM_VzRjr8t6og2RDHBzNVlPUUya7CpC,areyoufromaustralia:13Tupebp0VaFBLsld7vKpGNNKko-k8RV9,aseedgrows:1I2LNoyEIDsJ_rOqbgJzOD9SDbrDuJ451,beaniemissing:1DeHxCeRVZmdjO7P4wNXQ3p1Xn04Beurv,beingleftie:1ZZXMm8tnI5GlWAdMWKZKdOFsFmORUneK,billygetslost:1TFuym0EDHXOk-6IhcI2ZW9NXhuLHO0ud,bonksbaddream:153pTjCpFV8umyd5Ios0vpy2D378z7Rjk,bonkstooth:1qfLe5iVHQwklNewIhQiKR3pR46AiAiSA,buildinghouse:10iUXTYuh2eYTZETG29wuRwgn7lw7XaHD,buildrobot:1cry9EbqVBROTycmcx-UD1x1kJdBxL96I,camelandpig:1wTjAPOF2bsrv4lDg4Zt6VtzSIqGnqz0x,caringyourdog:1qwXQ2kHC-L91IIPS__pMPH8dqZcvFQWP,carlosjoinsteam:1fNgSQavHUz63AoBUZfcWH87CLYQhQ6bY,chase:1gtPlOeVhiT4cvSRqn1mO7djMzJss7jfV,chess:1dt0JIkjFVW33Xi9kR7hZOMQpdTquabus,cockroaches:1lHxbEVWYah7e-BljCPIuKabHMOPTv4az,doingrightthing:1WirYlRKZVZm2Rv3uFblLdfGbTFTzibMU,firesafety:1aGcJdO-JWnG70jWmtcz2D4o7ePe6t5Ho,foodeat:1GKzmwrm0nqH4IoxcvIf09sQIbAeqKVZQ,goingtodentist:1n-ABrVVhU4P5xlNhH__3RNOJHo0tVKtB,goingtodoctor:182EPtLSUasyKHMAVO867E_vpN3_ljj1T,goldenrule:1i-tXTQwiTsHBYUxcwvXjXWmeBqNRUGCl,goodluck:1F5GQMjn3Reu9Z50TBNzNTUcwkHV44jnP,gordonfindsway:1HZ8GU6Ba3ST1J-SPDoF61BDA_N7mtpad,groundhoggoesoutside:1j9Pth1qrzmuVD2aDE55lz6hq40RSoWcz,growtomatoesinsixsteps:1S2wkWVT-707aUawZz01F1_ydq2t-91g9,halloween:12xbedU6eMF_adSSsQ7gqukPcnV2y8wOO,hardfrost:1FYTv226r_Uk_uhIgKOlE9_pKU7eA578B,harriettubman:1Y9mHrPR2eCOyKq8RdqlBZ_b1emZAhVqt,homemadehalloween:1dA-7R4xEu-YxCFQMHTfr70EFsS3oNzpz,howmanyrhymes:1iglwu33KUAf3DN_8lyg0gJjhZfkNOiuD,howtobuildguitar:1WNBHKozurn07tx2pdj91td55BQ0anMv7,ibetican:1DEYeCRuKiAmZ44Roi4Hiy_2gbGBSj7fY,lawskids:16BcMkgcoTGTdvlet3foLqCsp6GRYWRWk,legendofnian:107pw5iJ6n6DPPks4Rfa2yybNVTxoDDsx,letsbuildfairybridge:11PkoILMRpj4vKzd_w6UzgJKxStvr5fcz,letsgocircus:1Mn3rirS7hAGN5EFSrpr7PBNPIL497Gps,littleredhen:1IH4vaMMNn3B3RzVHgbAAUmREmctmKvsZ,livingornonliving:16RFX1vw0e72Z6cYV5D8sbzUdLRVIyN63,longago:11pyEjVIV0W8AQZgCRhBk40OQ0z7FdcMV,lookatthisbook:1_C8484OzqX553fQi6ecXRji2Euk4sFAE,loosetooth:1z-LzlLVux67dFXrMGRS14P2GdiiVQBO6,mariajoinsteam:12YJ23unre9nJbov0_QUcXk2ZzZivfWt7,meetbeetles:18zJzS-ijMZK8UodVzFYN6vL2zxn40U9i,milesnilecrocodile:1Bi0O04t_LdxznXnsGyMApfSRBkkhNrnW,monstersstormy:1rQjro7Oxc_HbcgY2_x1uc34ShpgZ5ib1,movingbridges:12EHhAtWF3Y5QAqUGRY07kzvnpSwP4TWN,myday:1ObA6WCYqsRZdL9IKOQ4ufPb5Zs6OGLVr,mysteryvalentine:1UdaX_pZmfUJwlHHn0FIiUz_tZWhsXwMx,newrule:1OqQQhYOGmyne4UPOTIMiieuZ8m3_atAz,onroof:1RyQPTIoisWQh8cUT18BPLZLUYzmkNYPo,oughistough:1f3xjgbHUDeLgdq2uEIPr-11G2CDocQta,peaceandquiet:1p-jKcrXOuku-uoyNyrrGX9nUi8sFTfmk,pedrosburro:1_K2rWBlzYGJf5LY_UzzeuwQh8bdAN13q,pennyrudepenguin:1y3gqJRhIQ63ZEp1y34PMzFwXuGrdh1Dw,placespeoplelive:1WHA-R0NQdHfRoCsQmFufq0SF6ZIAMU9H,presidentsday:1Al49IGG6CT42efvZmQUFG37RR2dIycTE,queenantsbirthday:11CUYJOvwqwj--omzPGQhjnqKmie5A-bT,readysetbike:1b6hQcKp4dlIiELW-XE3_vmVIyQzVhqmu,reasonsneezing:1W4K55-sjqTBZg8ZhKF7vlatO-TtOEElt,rideclingrun:1F7dVubZ8-nPVJI8Sb0FOgdzoAPGsAXI1,rockhunting:1uKisb8a3euQogPZNR6Z0ibAO0CKLOoZ6,ruderobot:1gW7gIYHrUmPeEGqUtKxcJrt5Q61vZ18Y,sciencefair:1vpUqPG6Zv74HSZNeM-SkTETgdkOQ8Q-k,scorpions:1Op0E3pp2N0j_m72FzjFOk17-1o9W-ZEc,signsareeverywhere:1T_7vErZFtHSHAQUYUJNHp2QuWMcUSUGQ,spidersweb:1pMx0pnpj301kt5hhGluWEK1szruOdpxo,squirrelacrobats:1WeCYMY1PEJerit2rd1iOSFa9iYKCxEpx,starsandstripes:1Ij1IiHUUZ7nKal_t1g1Gmo-x7cTfiVVC,stormingo:1pISaBOaw3xn2sUSOE4CmfStqN4XgNnKU,takingtrain:1ME76C2rF6C8D4yni_QYx43bAACrEv7UJ,tasteblood:1bFzD0lbKf4wNU0Z5RZ7DwNs_FixWQvzu,thisisbird:1Jr1MSgp4y8y49Ju3B9yDSgqIpYjN9pMl,timeofday:1vrSnwaoEm72kuO2HmlVQCFMkE87W8Qy9,triptopetra:1d6i5DGQBUTC-P6H2s-icI7DeIhTKfx6A,trollbridge:178VLBVuRel66-uUUjqyCfuBX1zld1yqA,twodaughters:1ESQClXqLtShI34FWDdl2n1vOaCvPfq4n,whatinworldisthat:1MkbRTbEcMagZuMnrywH7MuM7gEX6B6uy,whoseeggsarethese:1chNloPOhhImUerQDGbxqKa9FQM7Wigqf,whydoleaveschangecolor:1pACdbWXlm-she82weHRBwyBWkBp1VkyL,wigglyworms:1bv7yjQFStslnlzrPSK6eHXG8sPdb7Qoe,zotsgetsclean:1hOXoHH4D_MBA5dZPFfPjt24EMLwyvX0_,zotslearnstoshare:1zDQ5NisG3yOAIxiR1WHqOJ_8QTx5CEYG",N:"abigailadams:1E1caOrUMvllXNwB6o8_Gis9Qk4pf-utN,allaboutkites:1-xJR4bZYtYVjc06f0Kp-IhpiWBf5g4I2,asthma:1-rLi3RD9kC9cDaQ_JeTIYrlmxdlIOMfu,awesomeants:1nhXF_RUeOAb9cRsBgv21_0SLjvrCRSQO,bedbugsbite:1hVG-5hkDzNm4OehSFh5a2v_hKuf5oUVk,beyondfivesenses:1U29kiiuESy-XrvI4hTqKCTqySCo6_EKs,birdbeaks:1iSOnfFXLrGgcgkumdYoV2UXWFsjaBxlo,birthdayblues:1iX7GEX0Wxk4hRcRfSGP5f_5WwdmoAJYX,blackbeardpirate:1dyFa8C96urVLx3M2xV4IVQA04SIufIUi,brainstormbear:1n1YzA9tWM2QDY6XAtNC81ZSvmN0nc9sg,buffalohunt:18_yR1BfbdptyDtbdW1j3oL56yev6xqb7,butterflylifecycle:1cLKjWHi-ijkcm18s97QYtvsMo25hMiNR,celebratingfood:133ZIktX-LY8ZTKdOuWMuSFzsl_HvJU0s,cinderella:1-6G_dkvteNooe4D7j6BWmcRfZa-Sd2_n,codingcamp:1DZnrfdXMQx1cvhbq4N5WecN9d-DNBnbt,colleenleprechaun:1UzZypjEmzYo75lonp0xpwL4uLcuyEJi1,coralreefs:1KPb7RWdt25s4WhYAcXME0MRl6AZQXk3w,crittercrossings:1CRF08FIVigmatDHk1L_9FmiLnG1j5v0Q,crowssharepie:1Yu98xfobxABLIbpLrRj9hoq86sSVuiDh,dadelosmuertos:1txlLzygtR_CClFyWZ5u1Y_3bKAM8vjhB,drkingsmemorial:1_oy7_y98R3bGUcBXIrc0VBC8iYbhNNDr,drum:1P1FriHDqQe01QJTOuCYMrVCn_BbheWlN,earthswater:1NOeu7lmZi2auZ7V0H_Vw4j5ATAwF7-k5,elephants:1hirKhxVoDI31ghuhGM939t6ewe71kW-l,emptypot:1pKMx3xYG6shS56tNgBR2oS1yJct8iDtt,executivebranch:1IF7x2WNlp0ixBt_omFTP4SG-Vk3hS7wN,extremeanimals:1cek_sw1zRwOIqcMP4-wj4kOU-8wbIo1U,fishingderby:1V3kisvXYf4LOv4PTkPZyTQCVyB2XDkt4,fivebrothers:1uGBP_RQOlzpoln1yPVV4FPkqN-0sGqg3,forceofwater:1CWAm7R_n1gd41O8MSUeHw1ETzbPmHDbK,friendsaround:12brI0MaudBGMqRsofaE2BR24jlMX_KSN,gandhi:1e5QrdiSjqBaweZFPty7rE4uVBLfa8igj,goodthurgood:1HU-ejdti3SPoWqbuIFM-pwBmvvo5iPvp,grandcanyon:1WOugFj-SgaUDmFhXZ3X0zmJaG_Nan0Zo,greatmosqueofdjenn:1ucf8wtQhM_uJ515DlVXDaW25YerrkMpW,groundedtoearth:1CTbHLFrmmqBWArPLE0OQHke2YQ02TLRI,hawaiivolcanoesnationalpark:1Jyl8zh2z5hwCmFm-OuMkJAuXBGtj9B4t,horseshoes:1K1CGo7jFjlYZom0XQWQMykG1ikTUgREs,icollectthat:1UGZsO1iDY1M-_FEYtsbwODREK7Fx2vQa,introthepenny:1Kcb1YqlMpGkwqd4QjgU1Qyb9XdNAdNyf,jackierobinson:16q2BNpmo8E_fh7gMcvQPycBrVIMVOi7h,jackolanterns:19yck3fMtvP6qjdYHPYQX53haqwm9JC96,judicialbranch:1i78_SSWxdH6RlKCAsjI3EoarVPEyl6ji,landformsadventure:1-GMzKbyphdWaPqB9T-tJFhOBs_Cb4dZB,leapyearbirthday:1X1v0qvMzB_zxSzRiIotfl0pelWtKxQTN,makesnowflakes:1Y5_m9OZ7yHMl160BgWZ4UnzFUCrZ7hjF,makingrice:1QQRm5iRUPj2sBVJpLNR1JmREISeZo6Yw,memorialday:1X6ugt24tpVDYO_p8T5puwM03-LalAC6M,mightymississippi:1ml6AxxMn4swx90tMreaqxTSqQ96z96GV,mtrushmore:1xwgxQnPWxSBzkN89upuKUXXLbYYld6PI,myasthmaattack:1cBogBDg6R64OsK_bmm-h7A76PWxpCvLe,naturestinks:1mRkBcnFDewCVLSXUEcE1q1vWbadvW7N2,oldfearsnewtrade:1_VFmHn7UrOSowhkzwbtasAwv7GYV_edP,owenandtortoise:1zblsLx2uEqZQs0lUZmY7hZrN65p8WN1C,persephone:1B4AIyTCeEPzaHhQCDQjXE1SaCoV2tIqj,petra:1lr4uevO_PKj3hcrZ3HlzOgtBoKAxCq-x,puppets:1qkiJxeNjLFga6hvCLWi7oOt-3dvjf01W,rapunzel:1aqtp3dpqvkQdkBCBRdPePcQ0Hot8asHW,sammystuffit:1925xGHeEJrb9nFlg5CwgDv6Ahsvg71Re,shepherdfairy:1vExY1wV7KkMTjY-tyrv1UCYk0zJIMOLO,sleddogstorescue:1qKK7hz-P1-59tlZkOuGzPijSoNNDwrgH,slitherysnakes:1iHVNJayG56V41FI2OrnjdCPnE5OnL9ta,smartsavings:1TBVETz3pc-Z8YHYJ-A5FMbN3lWQ8RXP4,snailsandslugs:1bbXvxKoADIOzPD0lFhJzpEdWuKKaGMkx,spareturkey:1vH5Pvwebm9mqdnFXopmr2X3dx1gHRJvr,sparkysmystery:1bIJt3zDtAXoJQojBtTf591963W75uYDI,stonehenge:1Ax0N5AXAV2rAu4FsgBGG0ZPRebWD-C20,stpatricksdaymystery:1-OmA-JAa5-AIqYF1StVWD5mOceqmQM2k,strangeplants:1Er909X_z4jCx4zGegTmr5cheFxyKn2hm,tajmahal:1TWXUhSDg9IneG5P9N5J53d06YHUATrpl,totempoles:1Uux67NhD9-T7-VolfluZ783kUozXNyB-,unclesamsholiday:1bwOSBxEyzDnVc_t498sSAfmH-__hVhTy,updownboy:1vKWQUOOeDWdr3eN21u2TptCgU9oGOs96,usgovernmentatwork:18hgEmlT6LRj_UtMnJYKirYEwBiO7Lgnd,valleyofkings:1UdSzzmiHTCLRLkfECQLSGPQa7olIKFq2,watchingearthfromspace:1-LQk6Twv7vxSlAH9zxB-TpECBJ7Lpsc4,whatbuiltthis:1uZJiVPdGskrYfW2q35YwMZKEhCDvkMPU,whatlivesinthathole:1_tHEp4wlXVIZ0uMnGRtnI6XExjWp5bk6,yellowstoneplaceofwildwonders:11tgtOlrL1fcWkzLEQ1UIAmNzYqLYCT9x",O:"1849californiagoldrush:15ajbRVCMnlqewr5IuMzKKfk5lma139_i,acadianationalpark:15KItg-tJ0XJsJAQQNfcXgQ3XXn2KP49P,adogstale:1CtH1VH5_Vnc1chDBu9Y9nfcQsr6b7cZT,anansiwtrmelon:1GUDtHx6dxMibCA79IGUgzz2SKg9MQN3Y,animalbridge:1BxSSq_jo30S7y26lYEmZ-GjJ8zkwjJih,animaldiscoveries:1amDYB2SUctFk6xXlrilCqNkP67nUzDJZ,annieoakley:1X-XDC7PY9PEHbg_7hivCiQHRvgvtauHD,backpacktax:124oeLy7ZWuCK9_nMsdLTovpGbD6xujFz,badlandsnationalpark:1KdkTNxl-QqCu8lsUnMlXW8nvXCBiloxI,badmovie:1T1ZsVroG9lKoLC6C5y-3sZDwr70rV5Zf,balticrescue:124xp6UwkNarje5_7ILcauAwVWQFmCmYc,barackobama:1wBl1D7UHPRDhuEDifNrg_1PfAvVKFbR4,bats:1plDLpzsOq0N6ZeRoKnhestIU_QT8OLYW,biggerthanmonstertruck:1z9-VSvGlgBkfukbpUO6L0jVMs-epxKbt,blizzards:1VXBDYyt_rDR52ipJKRvvdjUMCD86yRKU,chocolate:10KyCt1683lyKxOcVKRqdOE2gtcIyyE3z,cinderello:1DUHztbfFdzRr2-Cx2GmSKUZfaA_lyU3P,cyandmedusa:1wxSkFbFVn9-3OHuQ6Gpau8a8MVXfisUg,deepinocean:1tQjRP0Q2dlN2wvDzlUffC4xuTNX9R5g-,discoveringdinosaurs:1-4-tzb6ZDI1UIpIVMNYZv4IpEJQlycw3,dragonflies:1ynfnyR_nY_0ay5-nV05ls2ChNZkLtd7i,ediblebugs:1Wvu7oopCFgONbFzD0ROYjcB2kZqRKoAd,electriceels:1D2AkVNF4PDVpnyqutlUQ8nuHxjaBFw9Z,everglades:1EPgm7PP9Gr7FDIk6wZwQT1ihcT-HyUpH,georgewashingtoncarver:1Y_eKS1a7QXUdms8amp8QUFboMuDApwKG,ghosttowns:1KdEi5KRBC2lEvs3PewWDW59LAev2gD-Y,giantpumpkins:1li9ajKNRSQcgOTCcTPb9Fp-i8a9JM-sk,greatlandrun:1EsapeA9FXbm-4twsb2YFHa-HlmW1kQ8C,hanselandgretel:1Z-Cc1ANHsbSQbcidqLKkNqVSKP6G8USa,herecomelocusts:1NZ5mlVEQublBoB5RKQ3vxDmYoXVLBhY0,heroratsratswhosavelives:1xVfcbVSRyTwpT028iY0xHnpC1iK25aJm,hillaryclinton:1jMbVT1LboCdQekQNm7vwjUUhCu_zG5By,ijustwanttogotoschool:1GX62CPenw6exhlq0TneuHLJBVoG5xLYE,irmas:14BT1WQu5cxfnPfi60XIRuOQbKE2HDwab,istanbul:1yM_r1EIBmTrYAhyF5WZYZH-sGi5qSt2P,janegoodall:1hpPl9znk3TXUbM-ZfA1_9CegKXy0P0DC,jennyyoga:17ntIgPuqNtUy78bH3ZrAlsJZi4IzsshN,karate:1nEg5Nuie65WEqJ1StpWQ4RCH4Ef7nvlr,katiesforest:1jy2gFMyBLuJJjJ7ERlUaU4PmBfdnwghi,lastdayofschool:1w3JV4ZfA_GaZ0T0uyNMRiD9BRkOYasAD,legislativebranch:1dFPnaYF_5mrf13m0CSL_ZRn5UBnB6Ddz,licearentnice:1kWdWslUkyKHc00GkfX9TqJDkXXoHFFxh,listangram:12jZtGh27Evr6TjXjumLmkD2sqo_bmzFV,littleredridinghood:1WwIBYCwRATQ8jr8MXSA5PHobxGsB0H_D,littleredssecretsauce:1dYUo3s6x3ClxYoHijPF41ikzr7FveaVT,lookingbigfoot:1KY7mZPVT-vYK-pFDRieRC2zK_tqjd2Bv,loser:144mV6ii9ymmoEBvjE1fmtMKRv0nYwL2v,magicmigration:1TzHMLePOkSjw-sRHfOwS-E3my1IQc3_I,makusani:14YzVG4bhC8BK9puUcEE5G9kvA8aDnyj0,mariatallchiefprimaballerina:1NwijvzeCIccICm_tHD4LAbODiaE5NtI4,meetingfatherinplymouth:140n_TMhv5qD9iVeuHjXMYX3uxSrt1bJH,mysteriousmars:113bI7o-OHPLWEVu7axeo0JYSY5ML8155,newyearcelebrations:1YHcsXhvnyRaLAkcWZXMxo7By30qbjJLk,offtojoincircus:10MWss3yb5sj3EoW6e6e35S9mr03hxXTv,olymlegends:1I6u36gqUng4NHD7gnYmYBt7PDT7ghAvX,owlsoverhead:1ppLJwbT6cXiNPKkUpOD6A-CvgFAfzu2q,parkrangers:14dlAFez6gqn8C8R7t88_IEWL1amrsoiL,paulbunyanandbabeblueox:176q4myj0IEJHhgpWksCQ5tnosZJAsqdL,pecosbillridestornado:1PefMQWT2ddCwqUq2OkOStkSvE-bF9zJy,pepperking:18eSsRfnB2EerGpm-U50H5NScLG8O80FY,plutosnewfriends:15foLzoe53Nxfgm_gklsXziFpp5vH9Ozv,popcornthroughages:1OKkXgUvwzsoByG3hR7XLmqoaVkiA4cyT,rainydaysavings:1klcClCFHhEaAtFknFtCwV8LjaH3wDR5D,roadsideoddities:1tCh7tcnManEN6nQCw9LTrZIrzVgos_IW,rockymountainnationalpark:1xtbE50z8_1hh4S4Y9tOQStqv4Dt2BGE-,sallyride:1pgg8gNs_e1cUILbGHsQkUL1tuAhNyWP5,saltrocks:1fd_mxVlNSovDY2AfdrWYsYN-aZ86brkG,savinglastwildtigers:1uEo_T6ANIaKfad4yBx17aZDrcGSxn0Vd,scottysspringtraining:1VOuTWFYO19bvGoLXBdu4EAxRg07OxgHP,shadowpeople:1IonS3to_cqKbBkZhuUb9_avQOdHEgKBs,spellingbee:1mpMyN9D4FT2bs4ss5IFuaxDBqp15WWpT,spidermonkey:12F0z6kZ4o7XVECBzFSp2sVijLtCq2SJB,storyofmayflower:1yDQ9tZUbU3zO-uS5k4dDnLarn-l1b2Re,thebeekeeper:1L2uaus27h7ewjEe3eqepmGgJnlzbkzd5,thomasedison:1ULJaqePxd7_6nTDLxTdbj3nRlGcTOL4p,threelittlepigswolfsstory:1bhPHime9FWnYwYo8M_ZiEa02EX-d2-ek,troikacaninesuperhero:1RNSvKbLZTB5HpD6sBH3CMk8KlM0lPInd,twomaketwins:1z8oxkvfmKaJJYu-pzkrd6qvaTx22u-QD,usconstitution:1ymlV7Xoz4l-5xxCHAyka5S1wO_knftUz,whales:16zCrzDUX-K-9XpkdWnm67r1alV2ERmdV,whathappenswhenyouflush:1On_GGdmjQKUkSkV1_dIUUAjBpvYP1qf9,wheresyourhair:1pfin_otRvmZsglUn6HOEZGT0IERCn7cq,wildswans:1fSu55G4M9Xgq5BZGMZxn6e2AFWwCVlpV,williamshakespeare:12phj9suK78T_6rR7H6FCD7bO-Z6OBP4z,wondersofnature:1a-t_pIANZgvkxbYX9z_uldpZdWuOmlEN,woodsofwonder:1cqVGA1-yxlNPUJmqaAc7ppbYmgJ7Cy3S,yourejellyfish:1ty3Yu_xvaa4IOsEPSHP25uavBGmTrcoR",P:"100thday:1EZ0yd88-xoYXIVdk79xFFJl4RNZsleKj,abouttrees:18xaL1ylbGTlCNqhCyt-j1Mq-GhSegQrM,acropolisadv:1AribOkI6j4YXFmjQ8Bcr0UlbuvKtIXsB,aesopsfables:19SKgIK0_93kOUWidpV7BcQ-kdsfVZ3G9,agoldentragedy:1Fo6-vBOhjAY4aQmjcs1y9L-pimRZ6B6E,aliaandfurnituretroll:1oD8HCRUN_oA_Z7xBw7DphPUn4-Pv9Mz3,amazingantarctica:1do5l_X0akDR9YwcKNL1ZVFUOFxlD_CtF,aprilfoolsday:1twdNCaavlodoAvOxHL-Uk1UvsvbzXeq8,artaroundus:1wGVPuFZnvcF0z5Oaiat2Ym_xhPzIsTxJ,beckyspuzzle:1lBQqNxgwuyBNHza7dxu7RbQU-jhFHPKZ,birdsnest:1waA_33OSyAx9-F9TVsQ6A3Mh3LqYZ86f,birdsofprey:1cz5vZbFbMf-XQ30TNohCYtJOy3AUSB11,breedsofdogs:16s6_Mf3N4Eo9HqsoH5nTLri0bW7REOAD,codetalkers:1kLCaUg5fHiCupkE_8iIC6KBtEUq9n1eE,covidbirthday:18b1UHD7xyllK3-T8UucDQTrBaj1FIBzB,coyoteandstar:1tOJxcD1AAfe7X9D2to6DH9Eo0QVyHxa0,creatureconstitution:1ZxKAp6QutBIj7Gnl-c1UEqgDLUTNCN-T,deepincopper:19pd9GPqMttw5CJDK1u-uFpq2WftEE7nj,diamaria:1PoirvIKuQFe4N-mvppJ0ySWOCY17CEk7,dictionarydave:1ud5ddwE1qAJWWZS7uAkpES7End5iGjZm,dinosaurs:1jWsBj9YPazkRc5nSr8U5jyAFXK66djSz,dogsatwork:1TOyP7E1cd8X1cBZHTHsKl3XSANnwTntZ,fallforwardspringback:1bkfUFtydvRH16OYzgjNFqHyAqpHuwSdh,flyingmachines:1BvhrvjCjIv7DxDnZgTHcvOFYtESsW19a,galileo:1RHc_z0n3vV9e11AMJzqHfKoBmzWL-8Y2,giantpandas:1K7uyPcaOLmq6g72GFRyfwYTbftKp-Yyg,gottagetawayfromgravity:1jMkLrnsMkx0p71IORHicr9kz2voM_5Bp,guardiandogspenguinprotectors:1wA8TzU9nNVaYT7S3xzy2bC9C9OtCI_bh,helenkeller:1xyvZfWKN7q5R7F0WypJQXxKQ8M7h0Glr,historytochew:1tshUrWungEnxEe5_mRqXF61FCDwyyfLv,hopediamond:1iZ6scw5JaqRO5Pyf6Ww5zwE3v_2WFNVW,ichirosuzuki:1C_1Ao9Yg96L7xODcGH2WerVJ1ZCwgSW5,imsmallone:1Zbn2OAZXNApIPiDaE52ut8lqfcXtyhat,incredibleplacestostay:1lnpZC4zqcoNZrf3V9CxlSKEt3p2lNLS8,insidebeast:1X4kdR-K-AQuq93ovriNKRrPS6aEdTZR0,laborday:1rxFUk8cwTrEp9YohXDo6nZnzY2pX3vVl,landonspumpkins:1VdF7pATQY_9rFAYeccENlr2Q2OY2-qvi,latenightchatwithparakeet:1NNuEVM7GUoKW1HJ_SBPAQUUo7HHy_W8J,legendofgiantscauseway:1HpwRqSVrh2LwbbIlnqicE68rQ390QGQQ,legendofsleepyhollow:1mcEV-WMdnGpn6bn381-Ap2xLn5c4gzvs,livingindeserts:1imjXPJtz4LDQLrLNVKbiyyG5mvd1ce1z,magnetism:1IyN8fH-GD-BdzoK_JJwz1Y3yqXx7MUEO,manatees:1ERpRKHeebnM4C9VBx0kRJkY1LpAgli3g,martinlutherkingjr:1kgk1EweOGDiU8vDHrQuleCWzLFEROjcH,monalisamystery:1QG0kxn9s_ATIXjwodbVX-x4EaXCl0KsO,mudruns:1xZfYnD8npGd6pl4NHT3e5Rs1rdd15PVj,musicinst:1r_clxPqop3ncNP0K05dy3ZMABA0DMw8S,mythicalcreaturesofancientgreece:1BhnHScnHcT1JBhvKTavsWN7cPPB6Y8Lx,myuncleisfirefighter:12I4NKT2uohdINm0JGkzRpS4dAl-S0hwZ,nationonwheels:1eEH7Lsl4X-FvEE4ABXxflmUbftijiG_g,oceananimals:1i0JlrAe21txsMKTgAinbQW640ossoGoM,onlookout:1Lhe1iyo3T3ouz4hFaxmiciLOuaYGDbD3,otherbookofworldrecords:1Yt0NM2njdF-9tvj9IHSioH9mumWvpbeB,otherthreebears:1NWT89vrpyYFQTDll-07ahboIilpwidV6,pictureday:1t52tFyQiPK6d26lHRjLCCbtbtffmySii,piratesubstitute:1-utCO8t4n6wUUHrcLo0Y1Yq3MCZl_Uro,rainbows:1lOKnEt0Bj0jsxFDqZthohKBXJyzERFOL,rentllama:1v5Orq0SCE3aMy8NkTN3fXs4dA-17X2Ph,rockinrhythmandsweetharmony:10Muft70m6qH6_8t_P4Vbk-u8ULuL4tYg,sallytakayamasworstdayever:1DCG5cP8xdRs5gczp2UBNkOUqcMrWrPNF,scienceofhiccups:1sCS3c6DT07AYY-nZmNFgdXs449h8IBTP,sealssealions:15EjFTyQLTrxD3BCjAYtawGsSrcCuTp2q,seedsowers:1Dde37UdhZQ9SbYaloEX5G6QR1ocl1BOK,shelterpetsarebest:1BSLEno_R6SD_A_1GXZotdX_riRt9BoCd,soniajoinssupremecourt:1iyWSn-iU34QrY5xuw9S9wAMYj56HzPS9,statehermitage:1iMLEPbfpkIOsusJRArSSh37A5_-bu5AW,steamengine:1UJv2KnHBBbMnFCFWCiFbRYTCpXy_0k45,storyofstatue:1N3ZEiL3TmMZQiVqqjKCfWBi6nW8CQH1N,sugarsugareverywhere:1LGkzBGfSm-Q5eesh5isFX7imiXA2-1LB,threebears:12AgRJyDStllqDlzQZ12ctqJrlNRE9aUT,tornadoes:1G-jILYbTkCc84BFcxBVasKqxK1tGkMrV,triptorio:1Hqnalb1ITEtFig9m4k4P3y09oWYMdZtF,voyagersinspace:1QR_yFtK8wnsQMK7av1XhFN-D5Qr1aCep,whysleep:1LjnvS4hJ-UL8DtLnp_h_WuOr89SD0YZz,womenofsupremecourt:1Ly3rycT9YSU-1OpVJiKh7rrQzgONug7d,worldcupsoccer:1zlbNA--TiI-qIgkTe0ZKwgVQipw3cW1U,worldtraveleribnbattuta:1aUfqed30WzrpZCQwcoC3jTb3CS7yLxMz",Q:"ameliaearhartlegendinflight:1iqC_IfJ71EeJJy3M7jSXuI-EIEORizgK,americanfootball:1uOV62ypJ_qtVWgKDO6x9_7WSD2svPnqJ,antinphotograph:17gHRX7kl4R8Yn8r4QepOGXonEKSuAdUg,arthurbadday:1H2lpA__ySk_-NnobjiG-kXzmBPXzcytY,avisitkittpeak:1_1RiQZwm4QelC_cHs3K1nMMIzQNdGkTB,awesomeants:1RdzqouX15cZTgsN1pBx1miBP5pQFJ0Ww,buffalosoldiers:1qeLY2cav_28n6pMaz8Mp3s_4U7MBVfYJ,buildingtunnels:1VKspFbKWbFDkse9b_v1AR9j5wt8vCRus,castawaypines:1mfqPFuiwS-lqSKZDcUB-xDyRX-z0ARtl,castles:1YsoUCMH21bviM9_cEVQW17GMBjfJSHtB,caveoflost:1mgujtnl9EZ5TsK8us25JKGLzeMKPIieQ,cesarchavezmigranthero:1T-BDKgucrvPJeBd5vqhfcn_MYXIWX_IE,chilipepper:1DCvYUaNiwZkjy4Xxg3XtXuqNeRKP_KY5,china:1Xdsro5uodGyovwIZm8GFA-80_yce5jsF,colorblindness:1vjqcU8RIZtdgfCdfbrFJsNKOp0---6z8,coralreefs:1ZVHmxQ6N80Br4EcVcvioYGyoRjo0988y,dadelosmuertos:1GK3m8o1ZFLxW50E75OBOHxrJP2fwouO-,earthquakes:1pQEf6OsQNrheAxo5h5eu5I-T9Ts2hTUk,eleventeen:1HN0lAe89pFsuy3L6gciGzTRFE886qZi8,emily:1qgrmqXwiaZm4P9Sr20c4X8VawGlbRWRs,eurovisionsongcontest:1Ha4YdxZBBBwe_POnhL0t4nN42G9akMKv,extremeanimals:1WyRChwlDDMMEdOVX_px3ks0J32oYmKBa,famous1stladies:1QXveMxvV3WYvDET_T0L07kgbA3xIYrLU,fireworks:1oGdyANAF-TqrohnNgW_uM5VSU4IHYkUg,firstdayschool:162RjKFup9866YvwD47BULEk_B7tXHJwE,gandhi:14wSdqpQcy4OPXoFIpmUrTg7Lmc7py0yo,goldenflute:1fgDicVr5cmafM0EJZ0yhikzXbCOkvf7J,goliathbirdeatingspidersgiantarachnids:1DGWFDV5RAjgMwF3lkfdTKxMAIwvrk-DV,goodthurgood:1l22UrWsZcYBhkXOwm5aa0s9ZDif5Zpwk,hattieinattic:1IpdgDCPyWG_aD7rXc36OfpbGyZsjLVpl,hisbiggestfan:1UewGl5s9mI8vCKVyc4ICGKpZpZf-MLer,historyofpiano:1uipNmdHnKgb08JMEqylU0fMg5nbZJHL1,hollow:15gBbIWBMYUYTHjuO2GFb9zv7WH59AUzw,horseshoes:1Q2Fb-Fiaby5mZliWaZ47OqJKzM6Tzoa7,howmemoryworks:1uVgdbdoYTrh39zqdT9gRdFhskmpQOrkj,hulaheartbeatofhawaii:1Vk3KtER0lVznH6gylt-wzyPRg7zb1Ytq,icytent:1EfxAId1zj3Sw8sMT3anixhj-zt3kwxmt,jackierobinson:1B9CYPLpEe0Ll0CcTe1ODksRABfjGj9k9,jackolanterns:1z-EBpbe_gOyX46o9wF6iYiuM25lyu2R4,kidwhocouldntsave:1CCsglEIY7XW2oai8LKI3ybnCfiQs8yeA,kingdomofhappiness:18Hwv_CjbpepCGQuJh-Lfab8mQVGXI22H,komododragonsgiantreptiles:1o88qTcLSoYPTqi3EEVGzupbL0jZE6tQz,landfillswhatloadofgarbage:18ZJ0sl-Af_t1_sebbbK85YYpk5ZFM4t7,landformsadventure:1sUo_Iuwsh-UBH3dXuDX3QgPVBhi1AMl6,legendofnessie:1JIDFrvGooMLh5M8KvYdFFsPYYvMH76Wo,littlefirtree:1mt7Yc5Ty5IZQ48j87mdGUNnFCqamm_Aq,lostcities:1H3RQQBAmx0BX7N5h0UOrwAZKenrou_WV,marchmadness:1rONUvrAYNjQz4Q-1L5onR1Ukzyc6xEmz,mermaid:1SsjkZEH5_yxo4zQutt6rTwUMI7-gCtxz,mikevanzee:1uRo9ManjBwhrqdOh85IVmkJ0Wwbrj-nX,mortyandwalkathon:1VH7_2NbOMyeI-488AoMeB6OBu6TuN2BO,mortyapples:1EWP9068yDUfkMVrFtYwlD0cSkDx4R5HT,mortyoatmeal:1Vq9YrCr4QfYCdZTUGcuA38Ey70IUdZIC,mortysswimsurprise:1hzMF3eN8guvSPUb0e3I24JQs5RkWpYtt,mortysuitcase:1qkW5NAIB2I6fuidpjdTbYEzD9vxYse7H,myearthdaybirthday:1uhuUeBOFF6HRG3UUV8dNVpX6d5UjbBbv,mysteryatcamp:18haQDX7n5LZOpyzs9K4FiSKmfk0Sqka9,newsoccerball:1A9pV2kXtguiaaj9UXndfuzg2DkHvbbc4,oneagleriver:1999NhTs5eEDAZP8q9z_eY_TeR8-Zr9Kx,plightpolarbear:1HMAWNRUq9rh9gG4AyByMqF0PZh9oGWjH,powerofwind:1u2Jan3rm8pxqJVrUNWnd_7eVqMepqtJV,puffins:1cJ7Xw_5NJBVzvoHtVx2VqjRq8yEmaHJn,queenelizabethi:1efAo-BVmlu2UeT6gSe2hzJb9357zqspj,ramsesii:1iBn4eji_lh9ixdrN2bbvHR-_jIMu6YOx,returnofjaguar:1m8fnQ_1VXjwL8JtfJgvdGVtuJv29tcYa,route66:1Hmu_RtMKIR-bNBEM6IPYc1WxBjwxESTQ,salmon:1L5ctCEQJySD4G8QRzYOM8F1WOuswGboi,sharks:17TEq82n8Gy6p6lKmHt5rwP_9-15TnVvt,sinkholescience:1xP1fNRNcKoZbMUGEGPREmAxHuilYQTk-,slitherysnakes:15UohwnE7cH_0SpJoMVdbf9KPicJaV9qh,soccer:1IYEwbBMpMRJ9_sMUru4NYi1ebv9bAeZu,speedierthanmeteor:13J3nw6E7gzSObrpUhqYZl0rCXmbPs7tW,sprak:1wjKZW_zOCrvJlsjbbewbmRkQf7dnOokr,strangeplants:1zuPRMkfAb4BI6B_JxmPVaqITjJ-hIYmQ,summerolympicsevents:1o6P7Ng_Cm8WHugrsNoxhuhEQtjqZfNeG,surfing:1jabW0rVLSHp6wxbGmSW7LIXsQNLJtKqh,terryfoxstory:1QvlmcWfM3a2JaMhmTRhiMaRvrKwO0XmO,thefootprint:1UW1FJA6ZZkxwBR7QeUJvD5kROGgscm9n,thegreatlemonbakeoff:1yRP80YgwDmw-9PXDjiaaO5VpZLztm6al,threerplan:1EZ1B0IPYYGt8Kbifp9sExLfRudnCwqAK,throughmicroscope:1rP5hTqXeC9uECg0hCodYUCFWsnQRpM2T,vincentsbed:1Wt9ZpxlRqHhmzFpfUG1nQxQQrHem1EuA,walkinginroman:1yI2BINE4giwjOyeGGLbQBNNW0jF3GCqS,weatherbotwarning:1k7RlTheLfmM9W7IJ0jwJTuSYdZECDklT,weatherwizardsfloods:1k3gn1YM7RSEywixBSZBQod4fNQyPPMan,wholikeslemonade:1iJiXv2ckbZBOkgsHF15a-rYrL7QNHtg_,whyabelincolngrewbeard:1UEpZx7-3kVu2YB0XV6X0LE3NpJVoT2xK,yoyoma:1iHQ43ZAuD_ldgE-rFPF62CySuJuGnUQr,zookeeping:1cEwfL2l9S8j-h5Xbv9gIIsVcxiIlxtkR",R:"1849californiagoldrush:1Zxq8JWNt0-RCwuF63twzwoM-83UuQ0wM,alaskalastfrontier:1_O8lW7GZfkapQGjPyKpeuTNgqKqUgkoA,alexandergreat:1KU0q-zAON2n19ypLWu-RekjG0TsDcmX2,allaboutchocolate:1MzxcT6-2lucGI5xVIMrZwX7SCIqx29QV,allaboutkites:1R5ALPrHQimc8tmzRrjuntGyGWK0X_wqZ,alwaysrememberseptember11:1GG_rkerWH9USyz069vQnDtCdYFaHuG-B,animaldiscoveries:1lBwRSqB7_RYLagaILnl3roKd7wKdK6Hs,appleaday:1zYx1qol5C5bVKXErpb_0cC48q7DLNodx,aprilfools:1C560dtI__9qOA4-DqpzWP6m0dTi88rpW,arrows:1frP9-GngGXejQNgBlepKk1qMjElmuVBF,basketball:1KUsXFyep1k6KLbR62qoZCKIYCSSqKSqp,bessiecoleman:1i3RFHyqGOp-0A5Jmi_yQtcL7mQFiuCCk,birdbeaks:19f0ATZ6xUCJGI78zGyO3o3o7mdWZh5pb,bluewhalesgiantmammals:1uCwS7EpeGnnE7MWLJva4tMpVRCOA2Vcj,charlenessea:1Bso-BNepUcKYU-c0mv4COgeIJCRY9GOa,charlydances:1N0_91ecariKfn1cKL10_tn6BCzAdN9at,charlydidit:1_zGSRzl9-dmB-LMgwl75-oR1IQ_4yzlT,charlynewyear:1iG1QleiCtWZ8KlKdkjgBCQ9vYWMM7vES,craftyescape:1ZeX7kgazWJBU9Sn_7Y7-Xik96nNBgCzT,deepinocean:1SKO54IqbgDP0A2rcyBCsEMevyl3e7vP0,electriceels:1-KNTo7VxksDECF-TXgp9vTOacU4ra8_d,elephantsgiantmammals:1D5Y0rHlqcCgSazM9YRCmYCCOdywGOoZi,expedition25subtropics:1lgkpuEl69Q5-SaZw8vljRXfO4U2249Zy,expedition40secretofseasons:1LuEJqhdMcfUnfQWBVvSkdNDUSexacc8H,expedition60subarctic:18J05G319vbA8peBakfAX4fySvQN7fBZB,expeditionzero:1x5vT1Dn92YG4MGyA8dPC_ql2bUfdI2nk,explorersguidetoworldweather:1kEpwGk7RsSWRQy-WV62kttl4wP8RCY6V,fishingsimplicity:1hQIRB1ElWywzjOp5YqN62dWIoX2N76-K,foodsaroundworld:1_L9OVFaaEqs7X9qzks8a1pqVBadnILLC,geniusoftesla:1wUxiem998IoprWUVA6gwHl37wTb2ejAC,georgewashingtoncarver:1RO6ygMFELeIE3QU5H7d2YTznR-xrZviH,ghosttowns:18j_EXpLtoh_uLoDtTWOdrg8hQSJc8Le8,glowinthedarkanimals:1FlvRZcDZuaHhm-PqnEwy2auAfbNid7yk,goingtosuperbowl:1eT301EmWOvzfz3qwtiPKIyNUUqfbVDac,golf:1y0pO5zDO4UXjy6kqq8TiEQNRxe8V5UdV,guestranch:1vTFIF4KXnjql4cd2Ydl0Lu9H8iwNQakr,hanselandgretel:1wmQdMXm6d8iKCj-MRxceusXXffNkMGnX,hardstuffbones:1GVukQ2SVyTE5TU83kN6ecGMDSkii4aqv,hikingappalachiantrail:1Gdk4Dw3qq8VDbiqcj0AFXdrKsAMRilE0,hillaryclinton:1ISPXoTuRyvOqCfQFamrMVR7YQu0FUqVx,historyofhalloween:1TeGdo7YgodcAL5bL2mn6aodwX5RXBa6q,hockey:1Br3dL1KENy53I7pnvsodyxWdpi5GBUku,huntingtrip:1ZCeW5vyJXwfzeTsLF6qITQjrr1nz0B1J,inventions:1BPW2PpXVmi2PJrgYgGnJwuct9oGFagaV,itchingandscratching:13fGEbR5DXVsORdw-BZ2zFxlUAu6qV5ou,kinggeorgeiii:1M4_UoVqD8gQONuM8G7Qe5T2Ld3IbCU1_,luciasnewschool:1h8YSY_aGUTsVDhEsHBpMED2zyBmsEgcu,mariatallchiefprimaballerina:1tpNhMVRAxsY3ILkQBQOZQam9X6WR42BE,mortyandcharmingtheo:1muXxfXFec_EtL2BYZAJ2ZiSOVo1eCn_e,mortyandmonstertruckmadness:1QnfnsbLZ04-OjwuYV-c1ElbdOMZqERV3,mortyandtwicefitmice:1JAHZUxz01-ulxsp-S2lam2m9-2GWhSIo,mortyroadside:13eE7HfIMc_EzDrwVFvlUwxgxIUGNUalh,mortytakeswoodennickel:1eavPyDPclLpFAzOO00MqlmOMJExLC4Gf,mozart:1aHKvh0782mEbWWJ8Oa2eBvumetzAE6Xi,murdochspath:1kl4cHsyGCOYsunNluUujpwcTGBtYTI3q,naturereusesandrecycles:1M4QicA-_nIvyAc6EMAxT_7aKXPP-3kcS,newyearcelebrations:1DcQmryluCq0nZOTc1evxUPtxiA1Fx-nF,noreaster:1RSiZEpdIiLLXh1dyVWeyG1JL5uUtLdhe,piday:1QoApT3iBA1vSWXS-CwK0bpqwt0mdsFEw,rainingcatsdogs:16HmjyVr8-SV-iwCjPd1WD4HeY_wTMaSI,rattlers:1mTJ1n2q6V1QCFAdgpfLEwFJQXfmvA_C0,recessrevolt:1aUz-iq_YycsPQkCyKpKZQEVMCTulUGsI,recipedisaster:1pBQnzJmymwREBwoQhdSRblrUJtrOK_u0,robinfire:1wLxVni04BFPjIEpooGCen4OPoHS0TbNf,sayitwithpictures:1JMiZuLLxXEmox67xNGWu6ZMIIH3eVONV,scaredycamp:1GJzfKyxx9nWQEVlovwsRSipyX2DCl1CJ,seaturtles:1mHv6LbwECHGTTmfnkzDHks-avrSdzgP6,seedsandsunflowers:1LOH813uCQrnILts0WPIPLA881-WjNaAo,shipsandboats:18gMTqXXhz68GJXzF6Lwfw5x0faTRg78O,skydiving:1rStYVQFoZ46mQwaQOQseWTLZuVTMaqBF,speed:1fjbrYvW9UldhiZl3-FeT7sN2otCMUuln,stanleycup:16T7tHkGrz4yAMycZPasAldJowacfVCMG,stormchasers:1R35rZPB9b3zwXBLXoRgDQoCWLB5t_6Jn,superschoolbussystem:1KgYfEzAf2R8cMDEI9k1AbducFz5l1HX3,theolympics:13RGMfMJl8-PMkrp-vsDK7w0-QMOoAH4r,thesaurus:1RZDSv4bjna9dlMorVd0FT4q9-dFEFxxU,thomasedison:1B9U9PWT25D-nNjJDHHzj31qsWB5kocLf,tidepools:1xvNeO8jE-KMDgTMRVlHawbAssNwM7JWP,treasurefound:16xmA3MEnpRo51DFBVxw4D-gxUs7WzMt9,trickortreat:1SdN5CfHqgAZQIPox7BFW1-OxV6iGZtGh,troublewithexoticpets:1xjfq9mSvptkXiPbdW-PNeyaIe4AQfSPL,turtletom:1Cx5Hx50nbcXIPiNM9lCWPnhB-qhQK3_e,twoartists:1tkFyYfsLzV9S4kPAYxatt4l9FPe0XfeR,watercities:1lrLM-mLVVdHXmmpqbobJnfDUf2gnQHys,weatherwizardshighwinds:1OdcKlSPWivckg5nGY-VB4brcndTAetqv,wereinbusiness:1zTpWsoIgCs9yMcAg5mEehrmxhtoaiND6,whalesharksgiantfish:1QjAZ2pL-iJeBPjSV1P-m0dPr8YmA-rs4,whathappenswhenyouflush:1LeesKI_-CNlyXFaDFVaz18UuS4O64_bj,wildliferescue:1ITkP8q_-_oiDefz94D0UvJUF8Bg548I9,wondersofnature:1DEeET0M0l1sev4mWvzanIvOVLVq6uMjZ,woodsofwonder:1a2_wXBQ7lmqSrDnB_1nuMu0Mr33CjHtX"};
+  function hwRazUrl(line) {
+    var m = /^(.*?)\s*\(level\s+([A-Za-z]+)\)\s*$/.exec(line || ''); if (!m) return null;
+    var lv = m[2].toUpperCase(), tok = m[1].toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/);
+    var folder = HW_RAZ_FOLDERS[lv] ? 'https://drive.google.com/drive/folders/' + HW_RAZ_FOLDERS[lv] : null;
+    if (!HW_RAZ[lv]) return folder;
+    if (typeof HW_RAZ[lv] === 'string') { var o = {}; HW_RAZ[lv].split(',').forEach(function (kv) { var i = kv.indexOf(':'); o[kv.slice(0, i)] = kv.slice(i + 1); }); HW_RAZ[lv] = o; }
+    var idx = HW_RAZ[lv], tries = [tok, tok.filter(function (w) { return w !== 'for'; }), tok.filter(function (w) { return !/^(?:for|the|a|an)$/.test(w); }), tok.filter(function (w) { return w !== 'the'; })], id = null;
+    tries.forEach(function (t) { var k = t.join(''); if (!id && idx[k]) id = idx[k]; });
+    if (!id) {                    // the file name may drop some words of the title ("How Do They Swim?" -> howdoswim)
+      var hits = Object.keys(idx).filter(function (k) {
+        var pos = 0, used = 0; tok.forEach(function (w) { if (k.indexOf(w, pos) === pos) { pos += w.length; used++; } });
+        return pos === k.length && used >= 2;
+      });
+      if (hits.length === 1) id = idx[hits[0]];
+    }
+    if (!id) { var k0 = tok.join(''), h2 = Object.keys(idx).filter(function (k) { return k.indexOf(k0) === 0 || (k.length > 5 && k0.indexOf(k) === 0); }); if (h2.length === 1) id = idx[h2[0]]; }
+    return id ? 'https://drive.google.com/file/d/' + id + '/view' : folder;
+  }
+  function hwHost(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return 'link'; } }
+  function hwNums(v) {
+    if (!/^[\d\s,–-]+$/.test(v)) return null; var s = {}, any = false;
+    v.split(/\s*,\s*/).forEach(function (p) { var m = /^(\d+)\s*[–-]\s*(\d+)$/.exec(p); if (m) { if (+m[2] - +m[1] <= 200) for (var i = +m[1]; i <= +m[2]; i++) { s[i] = 1; any = true; } } else if (/^\d+$/.test(p)) { s[+p] = 1; any = true; } });
+    return any ? s : null;
+  }
+  function hwSub(a, b) { return Object.keys(a).every(function (k) { return b[k]; }); }
+  function hwRuns(s) {
+    var n = Object.keys(s).map(Number).sort(function (x, y) { return x - y; }), out = [], i = 0;
+    while (i < n.length) { var j = i; while (j + 1 < n.length && n[j + 1] === n[j] + 1) j++; out.push(j > i ? n[i] + '–' + n[j] : String(n[i])); i = j + 1; }
+    return out.join(', ');
+  }
+  // Everything shown for one child and one week
+  function hwBuild(site, monday) {
+    var days = [0, 1, 2, 3, 4].map(function (i) { return dAdd(monday, i); }), items = hwSite(site).items.filter(function (it) { return hwKind(it) && hwWeekOf(it) === monday; });
+    var daily = items.filter(function (it) { return hwKind(it) === 'daily'; }).sort(function (a, b) { return String(a.create_time).localeCompare(String(b.create_time)); });
+    var wk = items.filter(function (it) { return hwKind(it) === 'weekly'; }).sort(function (a, b) { return String(b.create_time).localeCompare(String(a.create_time)); })[0] || null;
+    if (daily.some(function (it) { return dWday(hwDate(it)) === 6; })) days.push(dAdd(monday, 5));
+    var out = { monday: monday, days: days, groups: {}, sheets: days.map(function () { return []; }), others: days.map(function () { return []; }), weekly: [], weeklyAnn: wk, pdf: null, hasData: !!items.length };
+    function cell(subj, book, di, v) {
+      var g = out.groups[subj || 'Khác'] || (out.groups[subj || 'Khác'] = {}), r = g[book] || (g[book] = days.map(function () { return []; })), c = r[di];
+      if (v === '✓') { if (!c.length) c.push(v); return; }
+      var i = c.indexOf('✓'); if (i >= 0) c.splice(i, 1);
+      var ns = hwNums(v);
+      if (ns) {                                  // the same pages from the daily note and the weekly file are shown once
+        for (var j = 0; j < c.length; j++) {
+          var es = hwNums(c[j]); if (!es) continue;
+          if (hwSub(ns, es)) return;
+          if (hwSub(es, ns)) { c[j] = v; return; }
+          var u = Object.assign({}, es, ns); c[j] = hwRuns(u); return;
+        }
+      }
+      if (c.indexOf(v) < 0) c.push(v);
+    }
+    daily.forEach(function (it) {
+      var di = days.indexOf(hwDate(it)); if (di < 0) return;
+      var p = it._p || (it._p = hwParseDay(it.announcement_text));
+      p.items.forEach(function (x) { cell(x.subj, x.book, di, x.val); });
+      p.sheets.forEach(function (x) { out.sheets[di].push({ text: (x.subj ? x.subj + ': ' : '') + x.text, id: it.id }); });
+      p.other.forEach(function (x) { out.others[di].push({ text: x.text, id: it.id }); });
+    });
+    if (wk) {
+      var pd = HW.pdf[site + ':' + wk.id]; out.pdf = pd || null;
+      var seenUrl = {};
+      if (pd && pd.state === 'ok') {
+        if (pd.hasDays) [1, 2, 3, 4, 5].forEach(function (n) {
+          pd.days[n].forEach(function (x) { if (x.book) cell(x.subj, x.book, n - 1, x.val); else if (x.sheet) out.sheets[n - 1].push({ text: x.sheet, id: wk.id }); });
+        });
+        else pd.week.forEach(function (x) {
+          if (x.book) { var f = out.weekly.filter(function (w) { return w.label === x.book; })[0]; if (!f) out.weekly.push({ label: x.book, vals: [x.val], id: wk.id, subj: x.subj }); else if (f.vals.indexOf(x.val) < 0) f.vals.push(x.val); }
+          else if (x.sheet) out.weekly.push({ label: x.sheet, sheet: true, id: wk.id });
+          else if (x.other) out.weekly.push({ label: x.other, id: wk.id });
+        });
+        if (pd.razkids) out.weekly.push({ label: 'Razkids', lines: pd.razkids, id: wk.id });
+        (pd.links || []).forEach(function (l) { if (!seenUrl[l.url]) { seenUrl[l.url] = 1; out.weekly.push({ label: l.label, link: l.url, id: wk.id }); } });
+      }
+      hwLinks(wk.announcement_text).forEach(function (l) { if (!seenUrl[l.url]) { seenUrl[l.url] = 1; out.weekly.push({ label: l.label, link: l.url, id: wk.id }); } });
+      var hasLinks = out.weekly.some(function (w) { return w.link; });
+      hwWeeklyText(wk.announcement_text).forEach(function (x) {
+        var label = x.sheet || x.other; if (hasLinks && /^\d+ link/i.test(label)) return;
+        if (out.weekly.some(function (w) { return w.label.toLowerCase() === label.toLowerCase(); })) return;
+        out.weekly.push({ label: label, sheet: !!x.sheet, id: wk.id });
+      });
+      // what the weekly file lists in detail need not be repeated as a vague "2 links / Razkid" note in the daily notes
+      out.others = out.others.map(function (o) { return o.filter(function (x) { return !/^\+?\s*\d+\s*links?$|^razkids?$/i.test(x.text.trim()); }); });
+    }
+    return out;
+  }
+
+  function hwA(site, id, text, title) { var a = el('a', 'kq-hwi', text); a.href = hwLink(site, id); a.target = '_blank'; a.rel = 'noopener'; if (title) a.title = title; return a; }
+  function renderHW() {
+    state.screen = 'hw'; body.innerHTML = '';
+    var MOBILE = isMobile(), site = HW.kid;
+    ov.querySelector('.kq-title').textContent = 'Bài về nhà'; meta.style.display = 'none'; savedMsg.textContent = '';
+    hwBtn.textContent = '← Xem điểm thi'; saveBtn.style.display = 'none';
+    if (!HW.sites.length) { status('Không tìm thấy học sinh nào để xem bài về nhà.'); return; }
+    if (!HW.week) HW.week = hwDefaultWeek(site);
+    var bar = el('div', 'kq-hwbar'), kids = el('div', 'kq-tabs');
+    HW.sites.forEach(function (s) {
+      var b = el('button', 'kq-btn', HW.names[s] || ('Học sinh ' + s)); b.type = 'button'; b.setAttribute('aria-pressed', String(s === site));
+      b.onclick = function () { HW.kid = s; HW.week = null; openWeek(); }; kids.appendChild(b);
+    });
+    bar.appendChild(kids);
+    var wkNav = el('div', 'kq-hwweek');
+    var prev = el('button', 'kq-btn', '‹ Tuần trước'), next = el('button', 'kq-btn', 'Tuần sau ›'), latest = el('button', 'kq-btn', 'Tuần mới nhất');
+    [prev, next, latest].forEach(function (b) { b.type = 'button'; });
+    prev.onclick = function () { HW.week = dAdd(HW.week, -7); openWeek(); }; next.onclick = function () { HW.week = dAdd(HW.week, 7); openWeek(); };
+    latest.onclick = function () { HW.week = hwDefaultWeek(site); openWeek(); };
+    var newest = hwWeeks(site).slice(-1)[0]; next.disabled = !newest || HW.week >= newest; latest.disabled = HW.week === hwDefaultWeek(site);
+    var a = hwSite(site); prev.disabled = a.done && (hwOldest(site) || HW.week) >= HW.week;
+    wkNav.appendChild(prev); wkNav.appendChild(el('span', 'kq-hwrange', dFmt(HW.week) + ' – ' + dFmt(dAdd(HW.week, 4)) + '/' + dAdd(HW.week, 4).slice(0, 4))); wkNav.appendChild(next); wkNav.appendChild(latest);
+    bar.appendChild(wkNav); body.appendChild(bar);
+
+    var W = hwBuild(site, HW.week), card = el('div', 'kq-hwcard'), wrap = el('div', 'kq-table-wrap');
+    if (W.weeklyAnn) {
+      var pd = W.pdf, note = el('p', 'kq-hwnote');
+      note.appendChild(document.createTextNode('Nội dung tuần (weekly content): '));
+      var l = el('a', '', W.weeklyAnn.announcement_subject); l.href = hwLink(site, W.weeklyAnn.id); l.target = '_blank'; l.rel = 'noopener'; note.appendChild(l);
+      if (!pd || pd.state === 'loading') note.appendChild(document.createTextNode(' · đang đọc file PDF…'));
+      else if (pd.state === 'error') note.appendChild(document.createTextNode(' · không đọc được file PDF, hãy mở thông báo để xem.'));
+      body.appendChild(note);
+    }
+    if (!W.hasData) { card.appendChild(el('div', 'kq-hwempty', HW.busy ? 'Đang tải thông báo của tuần này…' : 'Chưa có thông báo bài về nhà nào trong tuần này.')); body.appendChild(card); return; }
+    var t = el('table', 'kq-table kq-hwt'), hr = t.createTHead().insertRow(), today = dToday(), ncol = W.days.length + 1;
+    hr.appendChild(el('th', '', MOBILE ? 'Sách' : 'Sách / bài tập'));
+    var DN = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    W.days.forEach(function (d) { var th = el('th', d === today ? 'kq-today' : '', DN[dWday(d)]); th.appendChild(el('small', '', dFmt(d))); hr.appendChild(th); });
+    var tb = t.createTBody();
+    function groupRow(txt, cls) { var r = tb.insertRow(); r.className = 'kq-hwg' + (cls ? ' ' + cls : ''); var th = el('th', '', txt); th.colSpan = ncol; r.appendChild(th); }
+    function dayCells(r, fill) { W.days.forEach(function (d, i) { var td = r.insertCell(); if (d === today) td.className = 'kq-today'; fill(td, i); }); }
+    var subjects = Object.keys(W.groups).sort(function (x, y) { var i = SUBJ_ORDER.indexOf(x), j = SUBJ_ORDER.indexOf(y); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); });
+    subjects.forEach(function (s) {
+      groupRow(s);
+      Object.keys(W.groups[s]).sort().forEach(function (book) {
+        var r = tb.insertRow(); r.appendChild(el('th', 'kq-hwl', book)); var cells = W.groups[s][book];
+        dayCells(r, function (td, i) { cells[i].forEach(function (v) { td.appendChild(el('span', 'kq-v', v)); }); });
+      });
+    });
+    var sr = tb.insertRow(); sr.appendChild(el('th', 'kq-hwl', '📄 Phiếu rời'));
+    dayCells(sr, function (td, i) {
+      var seen = {}; W.sheets[i].forEach(function (x) { (seen[x.id] = seen[x.id] || []).push(x.text); });
+      Object.keys(seen).forEach(function (id) { td.appendChild(hwA(site, id, '📄', seen[id].join('\n'))); });
+    });
+    function otherNode(x) {
+      var s = el('span', 'kq-vo', '• ' + x.text), sf = hwStory(x.text); s.title = x.text;
+      if (sf) { s.appendChild(document.createTextNode(' ')); var sa = el('a', 'kq-hwlink', 'Story Fun ' + sf.n + ' ↗'); sa.href = sf.url; sa.target = '_blank'; sa.rel = 'noopener'; s.appendChild(sa); }
+      return s;
+    }
+    function weeklyValue(td, w) {
+      var sf = hwStory(w.label);
+      if (w.lines) w.lines.forEach(function (x) { var ru = hwRazUrl(x), sp = el('span', 'kq-v'); if (ru) { var ra = el('a', 'kq-hwlink', x); ra.href = ru; ra.target = '_blank'; ra.rel = 'noopener'; ra.title = 'Mở bài đọc trên Google Drive'; sp.appendChild(ra); } else sp.textContent = x; td.appendChild(sp); });
+      else if (w.vals) td.appendChild(document.createTextNode(w.vals.join(' · ')));
+      else if (w.link || sf) { var u = w.link || sf.url, la = el('a', 'kq-hwlink', 'Mở ' + hwHost(u) + ' ↗'); la.href = u; la.target = '_blank'; la.rel = 'noopener'; if (sf) la.title = 'Thư mục Story Fun ' + sf.n + ' (sách, audio, đáp án)'; td.appendChild(la); }
+      else if (w.sheet) td.appendChild(hwA(site, w.id, '📄', 'Mở thông báo có phiếu'));
+      else td.appendChild(document.createTextNode('✓'));
+    }
+    var hasOthers = W.others.some(function (o) { return o.length; }), after = [];
+    if (!MOBILE) {
+      if (hasOthers) {
+        var or = tb.insertRow(); or.appendChild(el('th', 'kq-hwl', 'Việc khác'));
+        dayCells(or, function (td, i) { W.others[i].forEach(function (x) { td.appendChild(otherNode(x)); }); });
+      }
+      if (W.weekly.length) {
+        groupRow('Bài tập cả tuần (thông báo không ghi rõ ngày)', 'wk');
+        W.weekly.forEach(function (w) {
+          var r = tb.insertRow(), th = el('th', 'kq-hwl');
+          th.textContent = (w.sheet ? '📄 ' : w.link ? '🔗 ' : '') + w.label; r.appendChild(th);
+          var td = r.insertCell(); td.colSpan = W.days.length; td.className = 'kq-hwwk'; weeklyValue(td, w);
+        });
+      }
+    } else {                         // phone: the grid keeps only the day columns; the rest is listed under it so nothing scrolls sideways
+      if (hasOthers) {
+        var ob = el('div', 'kq-hwblock'); ob.appendChild(el('h3', '', 'Việc khác'));
+        W.days.forEach(function (d, i) { W.others[i].forEach(function (x) { var row = el('div', 'kq-hwitem'); row.appendChild(el('b', '', DN[dWday(d)] + ' ' + dFmt(d))); row.appendChild(otherNode(x)); ob.appendChild(row); }); });
+        after.push(ob);
+      }
+      if (W.weekly.length) {
+        var wb = el('div', 'kq-hwblock wk'); wb.appendChild(el('h3', '', 'Bài tập cả tuần'));
+        W.weekly.forEach(function (w) { var row = el('div', 'kq-hwitem col'); row.appendChild(el('b', '', (w.sheet ? '📄 ' : w.link ? '🔗 ' : '') + w.label)); var v = el('div', 'kq-hwval'); weeklyValue(v, w); row.appendChild(v); wb.appendChild(row); });
+        after.push(wb);
+      }
+    }
+    wrap.appendChild(t); card.appendChild(wrap); after.forEach(function (n) { card.appendChild(n); }); body.appendChild(card);
+    var foot = el('p', 'kq-hwnote'); foot.style.marginTop = '10px';
+    foot.textContent = 'Bảng được tách tự động từ nội dung thông báo của cô giáo; số trang ghi đúng như trong thông báo. Biểu tượng 📄 mở thông báo có phiếu đó. Nếu thấy thiếu hay sai, hãy mở thông báo gốc để đối chiếu.';
+    body.appendChild(foot);
+  }
+  async function openWeek() {                      // load what the chosen week needs, then draw (twice if a PDF has to be read)
+    var site = HW.kid, my = ++HW.seq;
+    try {
+      if (!HW.week) { status('Đang đọc thông báo của ' + (HW.names[site] || 'bé') + '…', 0.3); await hwFetch(site, 1); if (my !== HW.seq) return; HW.week = hwDefaultWeek(site); }
+      HW.busy = true; renderHW();
+      await hwEnsureWeek(site, HW.week);
+      HW.busy = false;
+      if (my !== HW.seq) return;
+      renderHW();
+      var wk = hwSite(site).items.filter(function (it) { return hwKind(it) === 'weekly' && hwWeekOf(it) === HW.week; }).sort(function (a, b) { return String(b.create_time).localeCompare(String(a.create_time)); })[0];
+      if (wk && (!HW.pdf[site + ':' + wk.id] || HW.pdf[site + ':' + wk.id].state === 'loading')) {
+        var p = hwLoadPdf(site, wk); renderHW(); await p; if (my !== HW.seq) return;
+        renderHW();
+      }
+    } catch (e) { HW.busy = false; status('Có lỗi khi tải bài về nhà: ' + (e && e.message ? e.message : e) + '. Hãy thử "Tải lại".'); }
+  }
+  async function openHW(fresh) {
+    if (fresh) { HW.ann = {}; HW.pdf = {}; HW.pdfP = {}; HW.week = null; }
+    state.screen = 'hw'; HW.seq++;
+    ov.querySelector('.kq-title').textContent = 'Bài về nhà'; meta.style.display = 'none'; hwBtn.textContent = '← Xem điểm thi'; saveBtn.style.display = 'none';
+    if (!HW.sites.length) { renderHW(); return; }
+    status('Đang đọc thông báo của cô giáo…', 0.1);
+    try {
+      if (!HW.kid || HW.sites.indexOf(HW.kid) < 0) HW.kid = HW.sites[0];
+      HW.stamp = stamp(new Date()); meta.replaceChildren(stampChip('Cập nhật lúc ', HW.stamp), el('span', 'kq-src', 'Dữ liệu từ thông báo trên id.aschool.edu.vn')); meta.style.display = '';
+      await openWeek();
+    } catch (e) { status('Có lỗi khi tải bài về nhà: ' + (e && e.message ? e.message : e) + '. Hãy thử "Tải lại".'); }
+  }
+  function closeHW() {
+    state.screen = 'scores'; HW.seq++;
+    ov.querySelector('.kq-title').textContent = 'Thay đổi qua các bài kiểm tra'; hwBtn.textContent = '📚 Bài về nhà'; saveBtn.style.display = '';
+    meta.style.display = ''; meta.replaceChildren(stampChip('Cập nhật lúc ', UPDATED), el('span', 'kq-src', 'Dữ liệu từ id.aschool.edu.vn'));
+    if (ROWS.length) rerender(false);
+  }
+// HW-UI>>
+
+  var resizeT; window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (ov.style.display === 'none') return; if (state.screen === 'hw') { if (HW.sites.length && HW.kid) renderHW(); } else if (ROWS.length) rerender(true); }, 250); });
 
   async function load() {
     try {
@@ -562,6 +1204,7 @@
         status('Đang đọc kết quả kiểm tra (' + (i + 1) + '/' + sites.length + ')… Lần đầu có thể mất 2–3 phút, các lần sau nhanh hơn.', 0.05 + 0.95 * base);
         var items = await scrapeSite(sites[i], function (f) { var bar = body.querySelector('.kq-progress i'); if (bar) bar.style.width = Math.round((0.05 + 0.95 * (base + span * f)) * 100) + '%'; });
         var code = items.length ? items[0].candidate_student_code : null;
+        if (items.length) { HW.names[sites[i]] = items[0].candidate_name || ''; HW.count[sites[i]] = items.length; }
         if (code && seenCode[code]) {
           // same child in two spaces: keep the space with more tests
           if (items.length > seenCode[code].n) { cache.dup[seenCode[code].site] = 1; all = all.filter(function (it) { return it.candidate_student_code !== code; }); seenCode[code] = { site: sites[i], n: items.length }; all = all.concat(items); }
@@ -573,7 +1216,8 @@
       // Last-updated time as a highlighted chip: hh:mm · dd/mm/yyyy
       UPDATED = stamp(new Date());
       meta.replaceChildren(stampChip('Cập nhật lúc ', UPDATED), el('span', 'kq-src', 'Dữ liệu từ id.aschool.edu.vn'));
-      render(); saveBtn.disabled = !ROWS.length;
+      HW.sites = sites.filter(function (s) { return !cache.dup[s] && HW.count[s]; }).sort(function (x, y) { return String(HW.names[x]).localeCompare(String(HW.names[y]), 'vi'); }); if (HW.kid && HW.sites.indexOf(HW.kid) < 0) HW.kid = null;
+      render(); saveBtn.disabled = !ROWS.length; hwBtn.disabled = !HW.sites.length;
     } catch (e) { status('Có lỗi khi tải dữ liệu: ' + (e && e.message ? e.message : e) + '. Hãy thử "Tải lại".'); }
   }
   var UPDATED = '';
