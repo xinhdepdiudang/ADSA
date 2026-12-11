@@ -1,6 +1,6 @@
-# Tiến bộ của con trên aschool
+# Xem điểm thi và xếp hạng trên aschool
 
-Công cụ giúp phụ huynh xem điểm và thứ hạng của con qua các bài kiểm tra trên id.aschool.edu.vn: theo môn, loại bài thi (thi tháng và rà soát, đội tuyển, khảo sát năng lực tiếng Anh) và năm học. Không tính bài giữa kỳ, cuối kỳ.
+Công cụ giúp phụ huynh xem điểm và thứ hạng của con qua các bài kiểm tra trên id.aschool.edu.vn: theo môn, loại bài thi (thi tháng và rà soát, thi học kỳ, đội tuyển, khảo sát năng lực tiếng Anh) và năm học.
 
 **Trang hướng dẫn và nút cài đặt:** mở `index.html` (bản đăng trên GitHub Pages).
 
