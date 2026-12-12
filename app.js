@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.20';
+  var VERSION = '1.21';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -92,6 +92,7 @@
 #kq-ov .kq-status{background:var(--clay-lavender);border:var(--clay-rim);border-radius:1.5rem;padding:28px;text-align:center;color:var(--clay-text);font-weight:700}
 #kq-ov .kq-progress{height:1rem;background:rgba(255,255,255,.7);border:var(--clay-rim);border-radius:9999px;overflow:hidden;margin:14px auto 0;max-width:360px}
 #kq-ov .kq-progress i{display:block;height:100%;width:0;border-radius:9999px;background:linear-gradient(90deg,var(--clay-pink),var(--clay-pink-deep));transition:width .3s ease-out}
+#kq-ov .kq-rankbox{margin-top:18px;padding:14px 16px;border:var(--clay-rim);border-radius:1rem;background:rgba(255,255,255,.55)}#kq-ov .kq-rankbox h2{font-size:16px;margin:0 0 4px}#kq-ov .kq-rankbox p{font-size:13px;color:var(--clay-muted);margin:0}#kq-ov .kq-rankacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#kq-ov .kq-rankbox .kq-btn:disabled{opacity:.5;cursor:default;transform:none}#kq-ov .kq-rankmsg:not(:empty){margin-top:8px;color:var(--clay-text)}
 #kq-ov details{color:var(--clay-muted);font-size:13px;margin-top:10px}
 #kq-ov summary{cursor:pointer;color:var(--clay-text);font-weight:700;border-radius:.5rem}
 #kq-ov .kq-sticky{position:sticky;top:0;z-index:20;margin:0 calc(-1 * clamp(12px,2vw,24px)) 14px;padding:10px clamp(12px,2vw,24px);background:var(--clay-bg);border-bottom:1px solid rgba(55,65,81,.12)}
@@ -539,6 +540,7 @@
       var h = Math.max.apply(null, hr.map(function (r) { return r.getBoundingClientRect().height; }));
       hr.forEach(function (r) { r.style.height = h + 'px'; });
     });
+    if (!SNAP && !CAPTURE) body.appendChild(rankBox());
     var det = el('details'); det.appendChild(el('summary', '', 'Về công cụ này'));
     det.appendChild(el('p', '', 'Công cụ chạy hoàn toàn trong trình duyệt của bạn, dùng phiên đăng nhập id.aschool.edu.vn hiện tại để đọc trang Bài Kiểm Tra của từng con. Không gửi điểm hay mật khẩu đi đâu. Phiên bản ' + VERSION + '.'));
     body.appendChild(det);
@@ -1229,6 +1231,68 @@
       render(); saveBtn.disabled = !ROWS.length; hwBtn.disabled = !HW.sites.length;
       if (auto && HW.sites.length) openHW(false);
     } catch (e) { status('Có lỗi khi tải dữ liệu: ' + (e && e.message ? e.message : e) + '. Hãy thử "Tải lại".'); }
+  }
+  // ---------- saved ranks: backup to a file and restore from it ----------
+  // aschool no longer gives ranks for tests of past school years, so the ranks this browser has read are the only copy.
+  // They can be written to a small file and read back in another browser or after its data was cleared.
+  var RANK_FILE_TYPE = 'kq-rank-backup';
+  function rankCount() { return Object.keys(cache.detail).filter(function (k) { var d = cache.detail[k]; return d && d.position_rank && d.total_count; }).length; }
+  function rankBox() {
+    var box = el('section', 'kq-rankbox'), n = rankCount();
+    box.appendChild(el('h2', '', 'Thứ hạng đã lưu'));
+    box.appendChild(el('p', '', 'Trình duyệt này đang giữ thứ hạng của ' + n + ' bài thi. aschool không còn cung cấp thứ hạng các bài của năm học cũ, nên hãy sao lưu ra tệp để khôi phục khi đổi máy, đổi trình duyệt hoặc lỡ xoá dữ liệu trình duyệt.'));
+    var acts = el('div', 'kq-rankacts'), bk = el('button', 'kq-btn', '⬇ Sao lưu thứ hạng'), rs = el('button', 'kq-btn', '⬆ Khôi phục thứ hạng');
+    bk.type = rs.type = 'button'; bk.disabled = !n;
+    var file = el('input'); file.type = 'file'; file.accept = '.json,application/json'; file.hidden = true;
+    var msg = el('p', 'kq-rankmsg'); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
+    bk.onclick = function () { var r = backupRanks(); msg.replaceChildren(document.createTextNode('Đã lưu tệp '), el('b', '', r.file), document.createTextNode(' (' + r.n + ' thứ hạng) vào thư mục Tải xuống. Giữ tệp này ở nơi an toàn, ví dụ Zalo › Cloud của tôi.')); };
+    rs.onclick = function () { file.value = ''; file.click(); };
+    file.onchange = function () {
+      var f = file.files && file.files[0]; if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        var r = restoreRanks(String(rd.result || ''));
+        if (r.error) { msg.textContent = r.error; return; }
+        if (!r.added) { msg.textContent = 'Tệp có ' + r.total + ' thứ hạng, trình duyệt này đã có đủ, không cần thêm.'; return; }
+        msg.textContent = 'Đã khôi phục ' + r.added + ' thứ hạng (tệp có ' + r.total + '). Đang tải lại kết quả…';
+        setTimeout(function () { load(); }, 800);
+      };
+      rd.onerror = function () { msg.textContent = 'Không đọc được tệp. Hãy thử lại.'; };
+      rd.readAsText(f);
+    };
+    acts.appendChild(bk); acts.appendChild(rs); acts.appendChild(file);
+    box.appendChild(acts); box.appendChild(msg);
+    return box;
+  }
+  function backupRanks() {
+    var detail = {}, n = 0;
+    Object.keys(cache.detail).forEach(function (k) { var d = cache.detail[k]; if (d && d.position_rank && d.total_count) { detail[k] = { position_rank: d.position_rank, total_count: d.total_count, average_test_score: d.average_test_score }; n++; } });
+    var now = new Date(), two = function (x) { return String(x).padStart(2, '0'); };
+    var file = 'thu-hang-aschool-' + now.getFullYear() + two(now.getMonth() + 1) + two(now.getDate()) + '.json';
+    var data = JSON.stringify({ type: RANK_FILE_TYPE, ver: VERSION, saved: stamp(now), count: n, detail: detail }, null, 1);
+    var url = URL.createObjectURL(new Blob([data], { type: 'application/json;charset=utf-8' }));
+    var a = document.createElement('a'); a.href = url; a.download = file; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    return { file: file, n: n };
+  }
+  function restoreRanks(text) {
+    var j; try { j = JSON.parse(text); } catch (e) { return { error: 'Tệp này không phải tệp sao lưu thứ hạng (không đọc được nội dung).' }; }
+    // Accepts the backup file, or a bare copy of the cache's detail object.
+    var src = j && j.type === RANK_FILE_TYPE ? j.detail : (j && j.detail && typeof j.detail === 'object' ? j.detail : j);
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return { error: 'Tệp này không phải tệp sao lưu thứ hạng.' };
+    var isNum = function (v) { return v != null && v !== '' && isFinite(+v) && +v > 0; };
+    var total = 0, added = 0;
+    Object.keys(src).forEach(function (k) {
+      var d = src[k];
+      if (!/^\d+-\d+$/.test(k) || !d || !isNum(d.position_rank) || !isNum(d.total_count) || +d.position_rank > +d.total_count) return;
+      total++;
+      var c = cache.detail[k]; if (c && c.position_rank && c.total_count) return;      // never replace a rank this browser read itself
+      cache.detail[k] = { position_rank: String(d.position_rank), total_count: String(d.total_count), average_test_score: d.average_test_score == null ? null : String(d.average_test_score) };
+      added++;
+    });
+    if (!total) return { error: 'Không tìm thấy thứ hạng nào trong tệp này.' };
+    if (added) saveCache();
+    return { total: total, added: added };
   }
   var UPDATED = '';
   function stamp(d) { var two = function (n) { return String(n).padStart(2, '0'); }; return two(d.getHours()) + ':' + two(d.getMinutes()) + ' · ' + two(d.getDate()) + '/' + two(d.getMonth() + 1) + '/' + d.getFullYear(); }
