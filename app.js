@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.19';
+  var VERSION = '1.20';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -256,19 +256,21 @@
     var done = 0, oldDay = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
     await pool(list, 12, async function (it) {
       var ck = site + '-' + it.id, c = cache.detail[ck];
-      if (c && c.total_count) { it._detail = c; done++; return; }
+      var isOld = it.survey_date && it.survey_date < oldDay;
+      if (c && c.total_count && c.position_rank && isOld) { it._detail = c; done++; return; }      // an entry without a rank is read again
       var params = { study_academic_year_id: it.study_academic_year_id, study_course_id: it.study_course_id };
       var body = { ohke_prefix: 'field-x' + it.id, master_key: it.id, master_object_class_name: 'study_assessment', master_object_class_code: 'DOCTYPE-708', data_query_id: 'xitmcwqikxdd', ':field_subform_id': 226848, ':master_readonly': false, father_master_key: null, media: 'screen', params: params, arguments: [], ':exchange': { p2c: params, c2p: {} } };
       it._detail = null;
       try {
         var r = await post(base + 'x37620_Viewer', body, false);
         var re = /<script type="application\/json" id="data-[a-z0-9]+">([\s\S]*?)<\/script>/g, m;
-        while ((m = re.exec(r.t))) { if (m[1].indexOf('total_count') >= 0) { try { it._detail = JSON.parse(m[1]); } catch (e) {} } }
+        while ((m = re.exec(r.t))) { if (m[1].indexOf('total_count') >= 0) { try { var dj = JSON.parse(m[1]); if (!it._detail || (dj.position_rank && !it._detail.position_rank)) it._detail = dj; } catch (e) {} } }
       } catch (e) {}
-      // ranks of tests marked more than 45 days ago no longer change: keep them
-      if (it._detail && it._detail.total_count && it.survey_date && it.survey_date < oldDay) {
+      // aschool stops giving ranks for tests of past school years, so every rank read is kept in this browser and used
+      // whenever the server no longer returns one; ranks of tests marked more than 45 days ago are not read again
+      if (it._detail && it._detail.total_count && it._detail.position_rank) {
         var d = it._detail; cache.detail[ck] = { position_rank: d.position_rank, total_count: d.total_count, average_test_score: d.average_test_score };
-      }
+      } else if (c && c.position_rank) it._detail = c;
       done++; if (done % 5 === 0) onStep(0.5 + 0.5 * done / list.length);
     });
     var F_KEEP = ['id', 'survey_name', 'examination_name', 'examination_start_date', 'survey_date', 'assessment_total_point', 'assessment_maximum_point', 'candidate_name', 'candidate_student_code', 'study_academic_year_id', 'study_course_id', '_detail'];
@@ -837,6 +839,7 @@
     '#kq-ov .kq-hwi{display:inline-block;font-size:20px;line-height:1;text-decoration:none;padding:2px 3px;border-radius:.5rem}' +
     '#kq-ov .kq-hwi:hover{background:#fff;transform:scale(1.15)}' +
     '#kq-ov .kq-hwlink{color:#6D28D9;font-weight:700;text-decoration:underline}#kq-ov .kq-hwwk .kq-v{font-weight:600}' +
+    '#kq-ov.kq-hw .kq-wrap{padding-top:4px}#kq-ov.kq-hw .kq-bar{margin-bottom:4px;row-gap:4px}#kq-ov.kq-hw .kq-hwbar{margin:0 0 4px;row-gap:4px}#kq-ov.kq-hw .kq-hwnote{margin:0 0 4px}#kq-ov.kq-hw .kq-hwblock{margin-top:4px}#kq-ov.kq-hw .kq-hwcard .kq-table-wrap{margin-top:0}' +
     '#kq-ov .kq-hwempty{padding:28px 12px;text-align:center;color:var(--clay-muted)}' +
     '@media (max-width:600px){#kq-ov .kq-hwt{font-size:11.5px;min-width:0;width:100%}#kq-ov .kq-hwt thead th:first-child{width:21%}#kq-ov .kq-hwt th,#kq-ov .kq-hwt td{padding:5px 2px;overflow-wrap:anywhere}#kq-ov .kq-hwt .kq-hwl{position:static;white-space:normal;font-size:11px;padding:5px 4px}#kq-ov .kq-hwt thead th{padding:5px 1px;font-size:11px}#kq-ov .kq-hwt thead th small{font-size:9.5px}#kq-ov .kq-hwcard{padding:.5rem}#kq-ov .kq-hwcard .kq-table-wrap{overflow-x:visible}#kq-ov .kq-hwi{font-size:16px;padding:0}#kq-ov .kq-hwrange{font-size:14px}' +
     '#kq-ov .kq-hwblock{margin-top:12px;background:rgba(255,255,255,.55);border-radius:1rem;padding:8px 10px}#kq-ov .kq-hwblock.wk{background:#F1FBF6}#kq-ov .kq-hwblock h3{margin:0 0 6px;font-size:13px}#kq-ov .kq-hwitem{display:flex;gap:8px;font-size:12px;padding:4px 0;border-top:1px solid rgba(55,65,81,.1);align-items:baseline}#kq-ov .kq-hwitem.col{flex-direction:column;gap:2px}#kq-ov .kq-hwitem b{white-space:nowrap}#kq-ov .kq-hwitem.col b{white-space:normal}#kq-ov .kq-hwitem .kq-vo{color:var(--clay-text)}#kq-ov .kq-hwval .kq-v{display:block;font-weight:600}}';
@@ -886,9 +889,7 @@
     while (!a.done && guard++ < 40) { var o = hwOldest(site); if (o && o <= monday) break; await hwFetch(site, a.page + 1); }
   }
   function hwWeeks(site) { var o = {}; hwSite(site).items.forEach(function (it) { if (hwKind(it)) o[hwWeekOf(it)] = 1; }); return Object.keys(o).sort(); }
-  function hwDefaultWeek(site) {      // this week if it has anything, otherwise the newest week that does
-    var ws = hwWeeks(site), cur = dMonday(dToday()); return ws.indexOf(cur) >= 0 ? cur : (ws.slice(-1)[0] || cur);
-  }
+  function hwDefaultWeek(site) { return dMonday(dToday()); }      // always the current calendar week (it shows an empty note if nothing is posted yet)
   function hwLink(site, id) { return '/' + site + '/appstart/site_worker_student_announcement/Viewer/' + id; }
 
   // pdf.js is loaded from the CDN only when a weekly file has to be read
@@ -1049,7 +1050,7 @@
 
   function hwA(site, id, text, title) { var a = el('a', 'kq-hwi', text); a.href = hwLink(site, id); a.target = '_blank'; a.rel = 'noopener'; if (title) a.title = title; return a; }
   function renderHW() {
-    state.screen = 'hw'; body.innerHTML = '';
+    state.screen = 'hw'; ov.classList.add('kq-hw'); body.innerHTML = '';
     var MOBILE = isMobile(), site = HW.kid;
     ov.querySelector('.kq-title').textContent = 'Bài về nhà'; meta.style.display = 'none'; savedMsg.textContent = '';
     hwBtn.textContent = '← Xem điểm thi'; saveBtn.style.display = 'none';
@@ -1062,11 +1063,11 @@
     });
     bar.appendChild(kids);
     var wkNav = el('div', 'kq-hwweek');
-    var prev = el('button', 'kq-btn', '‹ Tuần trước'), next = el('button', 'kq-btn', 'Tuần sau ›'), latest = el('button', 'kq-btn', 'Tuần mới nhất');
+    var prev = el('button', 'kq-btn', '‹ Tuần trước'), next = el('button', 'kq-btn', 'Tuần sau ›'), latest = el('button', 'kq-btn', 'Tuần này');
     [prev, next, latest].forEach(function (b) { b.type = 'button'; });
     prev.onclick = function () { HW.week = dAdd(HW.week, -7); openWeek(); }; next.onclick = function () { HW.week = dAdd(HW.week, 7); openWeek(); };
     latest.onclick = function () { HW.week = hwDefaultWeek(site); openWeek(); };
-    var newest = hwWeeks(site).slice(-1)[0]; next.disabled = !newest || HW.week >= newest; latest.disabled = HW.week === hwDefaultWeek(site);
+    var newest = hwWeeks(site).slice(-1)[0], limit = (newest && newest > hwDefaultWeek(site)) ? newest : hwDefaultWeek(site); next.disabled = HW.week >= limit; latest.disabled = HW.week === hwDefaultWeek(site);
     var a = hwSite(site); prev.disabled = a.done && (hwOldest(site) || HW.week) >= HW.week;
     wkNav.appendChild(prev); wkNav.appendChild(el('span', 'kq-hwrange', dFmt(HW.week) + ' – ' + dFmt(dAdd(HW.week, 4)) + '/' + dAdd(HW.week, 4).slice(0, 4))); wkNav.appendChild(next); wkNav.appendChild(latest);
     bar.appendChild(wkNav); body.appendChild(bar);
@@ -1163,7 +1164,7 @@
   }
   async function openHW(fresh) {
     if (fresh) { HW.ann = {}; HW.pdf = {}; HW.pdfP = {}; HW.week = null; }
-    state.screen = 'hw'; HW.seq++;
+    state.screen = 'hw'; HW.seq++; ov.classList.add('kq-hw');
     ov.querySelector('.kq-title').textContent = 'Bài về nhà'; meta.style.display = 'none'; hwBtn.textContent = '← Xem điểm thi'; saveBtn.style.display = 'none';
     if (!HW.sites.length) { renderHW(); return; }
     status('Đang đọc thông báo của cô giáo…', 0.1);
@@ -1174,23 +1175,23 @@
     } catch (e) { status('Có lỗi khi tải bài về nhà: ' + (e && e.message ? e.message : e) + '. Hãy thử "Tải lại".'); }
   }
   function closeHW() {
-    state.screen = 'scores'; HW.seq++;
+    state.screen = 'scores'; HW.seq++; ov.classList.remove('kq-hw');
     ov.querySelector('.kq-title').textContent = 'Thay đổi qua các bài kiểm tra'; hwBtn.textContent = '📚 Bài về nhà'; saveBtn.style.display = '';
     meta.style.display = ''; meta.replaceChildren(stampChip('Cập nhật lúc ', UPDATED), el('span', 'kq-src', 'Dữ liệu từ id.aschool.edu.vn'));
-    if (ROWS.length) rerender(false);
+    if (ROWS.length) rerender(false); else load();
   }
 // HW-UI>>
 
   var resizeT; window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (ov.style.display === 'none') return; if (state.screen === 'hw') { if (HW.sites.length && HW.kid) renderHW(); } else if (ROWS.length) rerender(true); }, 250); });
 
-  async function load() {
+  async function load(auto) {      // auto: first run after the bookmark is pressed, which opens Bài về nhà
     try {
       if (SNAP) {
         d3 = window.d3; fmt(); ROWS = SNAP.rows; computeChanges(); Object.assign(state, SNAP.state || {});
         meta.replaceChildren(stampChip('Bản lưu lúc ', SNAP.saved), el('span', 'kq-snapnote', 'Muốn xem điểm mới: mở công cụ trên máy tính và lưu bản mới.'));
         render(); return;
       }
-      saveBtn.disabled = true; savedMsg.textContent = '';
+      saveBtn.disabled = true; hwBtn.disabled = true; savedMsg.textContent = '';
       status('Đang chuẩn bị…', 0.02);
       d3 = await loadD3(); fmt();
       status('Đang tìm danh sách con trong tài khoản…', 0.05);
@@ -1199,6 +1200,13 @@
       if (!sites.length) { status('Không tìm thấy không gian học sinh nào trong tài khoản này. Hãy chắc chắn bạn đăng nhập bằng tài khoản phụ huynh.'); return; }
       var all = [], seenCode = {};
       sites = sites.filter(function (s) { return !cache.dup[s]; });
+      // Fast start into Bài về nhà: when every child's name is already known from an earlier run, open it right away
+      // and read the test scores only if "← Xem điểm thi" is pressed.
+      if (auto && cache.hw && sites.every(function (s) { return cache.hw[s]; })) {
+        sites.forEach(function (s) { HW.names[s] = cache.hw[s].n; HW.count[s] = cache.hw[s].c; });
+        HW.sites = sites.filter(function (s) { return HW.count[s]; }).sort(function (x, y) { return String(HW.names[x]).localeCompare(String(HW.names[y]), 'vi'); });
+        if (HW.sites.length) { hwBtn.disabled = false; openHW(false); return; }
+      }
       for (var i = 0; i < sites.length; i++) {
         var base = i / sites.length, span = 1 / sites.length;
         status('Đang đọc kết quả kiểm tra (' + (i + 1) + '/' + sites.length + ')… Lần đầu có thể mất 2–3 phút, các lần sau nhanh hơn.', 0.05 + 0.95 * base);
@@ -1211,6 +1219,7 @@
           else cache.dup[sites[i]] = 1;
         } else { if (code) seenCode[code] = { site: sites[i], n: items.length }; all = all.concat(items); }
       }
+      cache.hw = {}; sites.forEach(function (s) { if (!cache.dup[s]) cache.hw[s] = { n: HW.names[s] || '', c: HW.count[s] || 0 }; });
       saveCache();
       ROWS = normalize(all); computeChanges();
       // Last-updated time as a highlighted chip: hh:mm · dd/mm/yyyy
@@ -1218,6 +1227,7 @@
       meta.replaceChildren(stampChip('Cập nhật lúc ', UPDATED), el('span', 'kq-src', 'Dữ liệu từ id.aschool.edu.vn'));
       HW.sites = sites.filter(function (s) { return !cache.dup[s] && HW.count[s]; }).sort(function (x, y) { return String(HW.names[x]).localeCompare(String(HW.names[y]), 'vi'); }); if (HW.kid && HW.sites.indexOf(HW.kid) < 0) HW.kid = null;
       render(); saveBtn.disabled = !ROWS.length; hwBtn.disabled = !HW.sites.length;
+      if (auto && HW.sites.length) openHW(false);
     } catch (e) { status('Có lỗi khi tải dữ liệu: ' + (e && e.message ? e.message : e) + '. Hãy thử "Tải lại".'); }
   }
   var UPDATED = '';
@@ -1276,5 +1286,5 @@
     } finally { saveBtn.textContent = label; saveBtn.disabled = false; }
   }
 
-  load();
+  load(true);
 })();
