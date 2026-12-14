@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.26';
+  var VERSION = '1.27';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -160,7 +160,7 @@
   var savedMsg = ov.querySelector('.kq-saved'), saveBtn = ov.querySelector('[data-a="save"]'), hwBtn = ov.querySelector('[data-a="hw"]');
   if (!SNAP) {
     ov.querySelector('[data-a="close"]').onclick = function () { ov.style.display = 'none'; document.documentElement.style.overflow = prevOverflow; };
-    ov.querySelector('[data-a="reload"]').onclick = function () { if (state.screen === 'hw') openHW(true); else { EV.list = {}; EV.rep = {}; EV.busy = {}; load(); } };
+    ov.querySelector('[data-a="reload"]').onclick = function () { if (state.screen === 'hw') openHW(true); else { EV.list = {}; EV.rep = {}; EV.busy = {}; EV.q = []; load(); } };
     hwBtn.onclick = function () { if (state.screen === 'hw') closeHW(); else openHW(false); };
     saveBtn.onclick = function () { saveSnapshot(); };
   }
@@ -632,7 +632,7 @@
         var name = evText(nm), res = scope.querySelector('[class*="eval-result-content"]'), val;
         if (res) val = evText(res);
         else val = Array.from(scope.querySelectorAll('td')).filter(function (td) { return !td.contains(pn) && !td.querySelector('td'); }).map(evText).join(' ').replace(/\s*\/\s*/g, ' / ').trim();
-        if (/^nhận xét/i.test(name)) { if (val) s.comment = (s.comment ? s.comment + '\n\n' : '') + val; }
+        if (/^nh(?:ận|ân) xét/i.test(name)) { if (val) s.comment = (s.comment ? s.comment + '\n\n' : '') + val; }
         else s.rows.push({ name: name, sub: sub, result: val });
       });
       if (!s.rows.length && !s.comment && !s.overall) s.other = evText(n).replace(s.title, '').trim().slice(0, 600);
@@ -658,6 +658,12 @@
     return t;
   }
   function evYear(c) { if (/^\d{4}$/.test(String(c.year))) return +c.year; var d = c.start || c.date; if (!d) return null; var y = +d.slice(0, 4), m = +d.slice(5, 7); return m >= 8 ? y : y - 1; }
+  // Toán, Tiếng Việt, Tiếng Anh, the other subjects, năng lực - phẩm chất, danh hiệu, nhận xét chung of the whole period
+  function evRank(g) {
+    if (g.kind === 1) return 2;
+    if (g.kind === 0) return /toán$/i.test(g.label) ? 0 : /tiếng việt$/i.test(g.label) ? 1 : 3;
+    return /nhận xét chung/i.test(g.label) ? 6 : /danh hiệu/i.test(g.label) ? 5 : 4;
+  }
   // -> [{ label, kind:0 subject | 1 English | 2 conduct / general / title, rows:[{c1, c2?, res, note?, ov?}], comments:[] }]
   function evGroups(secs) {
     var groups = [], byKey = {};
@@ -683,7 +689,7 @@
     });
     groups.forEach(function (g) { if (g.rows.length && g.rows.every(function (r) { return r.ov; })) g.rows.forEach(function (r) { r.c1 = ''; }); });
     return groups.filter(function (g) { return g.rows.length || g.comments.length; })
-      .map(function (g, i) { g.i = i; return g; }).sort(function (a, b) { return a.kind - b.kind || a.i - b.i; });
+      .map(function (g, i) { g.i = i; return g; }).sort(function (a, b) { return evRank(a) - evRank(b) || a.i - b.i; });
   }
   // a comment as in the template: "Tốt:" and "Cần cải thiện:", one sentence per line
   var EV_WEAK = /(?:^|[\s,;(])(?:cần|chưa|vẫn còn|còn (?:chậm|hay|nhầm|sai|lỗi|ít|thiếu|rụt|nhút|mắc|quên)|hạn chế|cố gắng hơn|lưu ý|tuy nhiên)(?=$|[\s,.;:)!])/iu;
@@ -743,39 +749,56 @@
     });
     return t;
   }
+  // the reports are read a few at a time; each one appears as soon as it is loaded
+  EV.q = []; EV.run = 0;
+  function evPump() {
+    while (EV.run < 3 && EV.q.length) {
+      var t = EV.q.shift(); EV.run++;
+      t.job().catch(function (e) { EV.busy[t.key] = 'err:' + (e && e.message ? e.message : e); }).then(function () {
+        EV.run--; if (EV.busy[t.key] === 1) delete EV.busy[t.key];
+        if (state.group === EVG && state.screen !== 'hw') rerender(true);
+        evPump();
+      });
+    }
+  }
+  function evEnqueue(key, job) { if (EV.busy[key]) return; EV.busy[key] = 1; EV.q.push({ key: key, job: job }); evPump(); }
+  function evFail(key) { return typeof EV.busy[key] === 'string' ? EV.busy[key].slice(4) : null; }
+  // one period: title, date, link to the original sheet and its table
+  function evCard(c, site, code, MOBILE) {
+    var wrap = el('section', 'kq-card kq-ev'), head = el('div', 'kq-card-head'); head.appendChild(el('h2', '', evShort(c)));
+    var meta = el('div', 'kq-evmeta'), dd = c.date || c.start;
+    if (dd) meta.appendChild(el('span', '', 'Ngày đánh giá: ' + dd.slice(8, 10) + '/' + dd.slice(5, 7) + '/' + dd.slice(0, 4)));
+    var a = el('a', '', 'Mở phiếu gốc trên aschool ↗'); a.href = '/' + site + '/appstart/site_worker_student_eval_program/Viewer/' + c.id; a.target = '_blank'; a.rel = 'noopener'; meta.appendChild(a);
+    head.appendChild(meta); wrap.appendChild(head);
+    var key = 'r' + c.id, rep = EV.rep[c.id];
+    if (!rep) {
+      if (evFail(key)) { wrap.appendChild(el('p', 'kq-evmsg', 'Không đọc được phiếu đánh giá: ' + evFail(key) + '. Hãy bấm "Tải lại".')); return wrap; }
+      wrap.appendChild(el('p', 'kq-evmsg', 'Đang tải phiếu đánh giá…'));
+      evEnqueue(key, async function () { EV.rep[c.id] = evGroups(evParse(await evLoad(site, c.id, c.code || code))); });
+      return wrap;
+    }
+    if (!rep.length) { wrap.appendChild(el('p', 'kq-evmsg', 'Phiếu này không có nội dung đánh giá chi tiết trên aschool.')); return wrap; }
+    var box = el('div', 'kq-evwrap'); box.appendChild(evTable(rep, MOBILE)); wrap.appendChild(box);
+    return wrap;
+  }
   // the screen under the filters when "Đánh giá định kỳ" is the test type
   function evView(flt, MOBILE, code) {
-    var site = EV.site[code], wrap = el('section', 'kq-card kq-ev');
-    var load = function (key, job) { if (EV.busy[key]) return; EV.busy[key] = 1; job().catch(function (e) { EV.busy[key] = 'err:' + (e && e.message ? e.message : e); }).then(function () { if (EV.busy[key] === 1) delete EV.busy[key]; if (state.group === EVG && state.screen !== 'hw') rerender(true); }); };
-    var fail = function (key) { return typeof EV.busy[key] === 'string' ? EV.busy[key].slice(4) : null; };
-    body.appendChild(wrap);
+    var site = EV.site[code], hold = el('section', 'kq-card kq-ev');
     if (!EV.list[site]) {
-      if (fail('l' + site)) { wrap.appendChild(el('p', 'kq-evmsg', 'Không đọc được danh sách kỳ đánh giá: ' + fail('l' + site) + '. Hãy bấm "Tải lại".')); return; }
-      wrap.appendChild(el('p', 'kq-evmsg', 'Đang tải danh sách kỳ đánh giá…'));
-      load('l' + site, async function () { EV.list[site] = await evList(site); });
+      body.appendChild(hold);
+      if (evFail('l' + site)) { hold.appendChild(el('p', 'kq-evmsg', 'Không đọc được danh sách kỳ đánh giá: ' + evFail('l' + site) + '. Hãy bấm "Tải lại".')); return; }
+      hold.appendChild(el('p', 'kq-evmsg', 'Đang tải danh sách kỳ đánh giá…'));
+      evEnqueue('l' + site, async function () { EV.list[site] = await evList(site); });
       return;
     }
     var list = EV.list[site].filter(function (c) { return state.year === 'all' || evYear(c) === +state.year; });
-    if (!list.length) { wrap.appendChild(el('p', 'kq-evmsg', state.year === 'all' ? 'Chưa có kỳ đánh giá định kỳ nào của con trên aschool.' : 'Năm học này chưa có kỳ đánh giá định kỳ nào. Hãy chọn năm học khác.')); return; }
-    var cur = list.filter(function (c) { return c.id === EV.pick[site]; })[0] || list[0]; EV.pick[site] = cur.id;
+    if (!list.length) { body.appendChild(hold); hold.appendChild(el('p', 'kq-evmsg', state.year === 'all' ? 'Chưa có kỳ đánh giá định kỳ nào của con trên aschool.' : 'Năm học này chưa có kỳ đánh giá định kỳ nào. Hãy chọn năm học khác.')); return; }
+    var cur = EV.pick[site] || list[0].id; if (cur !== 'all' && !list.some(function (c) { return c.id === cur; })) cur = list[0].id; EV.pick[site] = cur;      // default: the latest period
     flt.appendChild(el('span', 'kq-flabel', 'Kỳ đánh giá'));
     var sel = document.createElement('select'); sel.setAttribute('aria-label', 'Kỳ đánh giá');
-    list.forEach(function (c) { sel.appendChild(new Option(evShort(c), c.id)); }); sel.value = cur.id;
+    sel.appendChild(new Option('Tất cả các kỳ', 'all')); list.forEach(function (c) { sel.appendChild(new Option(evShort(c), c.id)); }); sel.value = cur;
     sel.onchange = function () { EV.pick[site] = sel.value; state.fopen = false; rerender(false); }; flt.appendChild(sel);
-    var head = el('div', 'kq-card-head'); head.appendChild(el('h2', '', evShort(cur)));
-    var meta = el('div', 'kq-evmeta'), dd = cur.date || cur.start;
-    if (dd) meta.appendChild(el('span', '', 'Ngày đánh giá: ' + dd.slice(8, 10) + '/' + dd.slice(5, 7) + '/' + dd.slice(0, 4)));
-    var a = el('a', '', 'Mở phiếu gốc trên aschool ↗'); a.href = '/' + site + '/appstart/site_worker_student_eval_program/Viewer/' + cur.id; a.target = '_blank'; a.rel = 'noopener'; meta.appendChild(a);
-    head.appendChild(meta); wrap.appendChild(head);
-    var key = 'r' + cur.id, rep = EV.rep[cur.id];
-    if (!rep) {
-      if (fail(key)) { wrap.appendChild(el('p', 'kq-evmsg', 'Không đọc được phiếu đánh giá: ' + fail(key) + '. Hãy bấm "Tải lại".')); return; }
-      wrap.appendChild(el('p', 'kq-evmsg', 'Đang tải phiếu đánh giá… (khoảng 5 giây)'));
-      load(key, async function () { EV.rep[cur.id] = evGroups(evParse(await evLoad(site, cur.id, cur.code || code))); });
-      return;
-    }
-    if (!rep.length) { wrap.appendChild(el('p', 'kq-evmsg', 'Phiếu này không có nội dung đánh giá chi tiết trên aschool. Bấm "Mở phiếu gốc trên aschool" để xem.')); return; }
-    var box = el('div', 'kq-evwrap'); box.appendChild(evTable(rep, MOBILE)); wrap.appendChild(box);
+    list.filter(function (c) { return cur === 'all' || c.id === cur; }).forEach(function (c) { body.appendChild(evCard(c, site, code, MOBILE)); });
   }
 // EV-UI>>
 // <<HW-PARSE
