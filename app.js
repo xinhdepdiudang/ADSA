@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.21';
+  var VERSION = '1.22';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -880,7 +880,7 @@
   async function hwFetch(site, pages) {
     var a = hwSite(site);
     while (!a.done && a.page < pages) {
-      var r = await post('/' + site + '/appstart/site_worker_student_announcement/Model', { filter_name: '', filter_data: '', filter_text: '', id: null, ohke_prefix: null, master_object_class_name: null, master_object_class_code: null, ':field_subform_id': null, data_query_id: '3cnvtmo3iloo', ':master_readonly': null, master_key: null, father_master_key: null, params: [], page: a.page + 1 }, true);
+      var r = await post('/' + site + '/appstart/site_worker_student_announcement/Model', { filter_name: '', filter_data: '', filter_text: '', id: null, ohke_prefix: null, master_object_class_name: null, master_object_class_code: null, ':field_subform_id': null, data_query_id: '3cnvtmo3iloo', ':master_readonly': null, master_key: null, father_master_key: null, params: [], page: a.page }, true)       // aschool counts list pages from 0;
       var ents = entities(r.j && r.j.data && r.j.data.body ? r.j.data.body : r.t);
       a.page++; a.items = a.items.concat(ents); if (ents.length < 20) a.done = true;
           }
