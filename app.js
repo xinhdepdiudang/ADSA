@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.30';
+  var VERSION = '1.31';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -1123,6 +1123,7 @@
     '#kq-ov .kq-hwlink{color:#6D28D9;font-weight:700;text-decoration:underline}#kq-ov .kq-hwwk .kq-v{font-weight:600}' +
     '#kq-ov.kq-hw .kq-wrap{padding-top:4px}#kq-ov.kq-hw .kq-bar{margin-bottom:4px;row-gap:4px}#kq-ov.kq-hw .kq-hwbar{margin:0 0 4px;row-gap:4px}#kq-ov.kq-hw .kq-hwnote{margin:0 0 4px}#kq-ov.kq-hw .kq-hwblock{margin-top:4px}#kq-ov.kq-hw .kq-hwcard .kq-table-wrap{margin-top:0}' +
     '#kq-ov .kq-hwempty{padding:28px 12px;text-align:center;color:var(--clay-muted)}' +
+    '#kq-ov .kq-hwsheetx{font-size:12px;padding:2px 0;color:var(--clay-text);display:block;text-align:left;line-height:1.3}' +
     '#kq-ov .kq-hwdiag{font-size:12.5px;color:var(--clay-muted);text-align:center;margin:-8px 16px 18px;line-height:1.45}' +
     '#kq-ov .kq-hwt .kq-hwall{display:block;font-size:10.5px;font-weight:600;color:#237347}#kq-ov .kq-hwt .kq-hwtag{display:block;font-size:11px;font-weight:800;color:#6D28D9;text-transform:uppercase;letter-spacing:.02em;margin-bottom:1px}#kq-ov .kq-hwt tr.kq-hwfirst>*{border-top:2px solid rgba(55,65,81,.28)}#kq-ov .kq-hwsheet{display:block;font-size:12px;line-height:1.3;text-align:left;color:#6D28D9;font-weight:600;text-decoration:none;padding:2px 0}#kq-ov .kq-hwsheet:hover{text-decoration:underline}#kq-ov .kq-hwt .kq-hwg.oth th{background:var(--clay-peach)}#kq-ov .kq-hwblock h4{margin:8px 0 2px;font-size:12px;color:var(--clay-muted)}' +
     '@media (max-width:600px){#kq-ov .kq-hwt{font-size:11.5px;min-width:0;width:100%}#kq-ov .kq-hwt thead th.kq-hwsubjh{width:12%}#kq-ov .kq-hwt thead th.kq-hwbookh{width:33%}#kq-ov .kq-hwt .kq-hwsubj{font-size:10.5px;padding:5px 3px;overflow-wrap:break-word}#kq-ov .kq-hwt .kq-hwl{overflow-wrap:break-word;word-break:normal}#kq-ov .kq-hwt th,#kq-ov .kq-hwt td{padding:5px 2px;overflow-wrap:anywhere}#kq-ov .kq-hwt .kq-hwl{position:static;white-space:normal;font-size:11px;padding:5px 4px}#kq-ov .kq-hwt thead th{padding:5px 1px;font-size:11px}#kq-ov .kq-hwt thead th small{font-size:9.5px}#kq-ov .kq-hwcard{padding:.5rem}#kq-ov .kq-hwcard .kq-table-wrap{overflow-x:visible}#kq-ov .kq-hwi{font-size:16px;padding:0}#kq-ov .kq-hwrange{font-size:14px}' +
@@ -1140,7 +1141,7 @@
   function dFmt(k) { var p = k.split('-'); return p[2] + '/' + p[1]; }
   function dToday() { var n = new Date(); return n.getFullYear() + '-' + pad(n.getMonth() + 1) + '-' + pad(n.getDate()); }
 
-  var RE_DAILY = /nh[aậ][nt] x[eé]t (?:h[oọ]c sinh|buổi học) ng[aà]y/i, RE_WEEKLY = /nội dung học tập tuần|weekly (?:lesson )?content/i, RE_WEEKLY_EN = /weekly (?:lesson )?content/i;
+  var RE_DAILY = /nh[aậ][nt] x[eé]t (?:h[oọ]c sinh|buổi học) ng[aà]y/i, RE_WEEKLY = /tuần|week/i, RE_WEEKLY_STRICT = /nội dung học tập tuần|weekly (?:lesson )?content/i, RE_WEEKLY_EN = /weekly (?:lesson )?content/i;
   function hwKind(it) { var s = it.announcement_subject || ''; return RE_DAILY.test(s) ? 'daily' : RE_WEEKLY.test(s) ? 'weekly' : 'notice'; }
   // any other notice of the class sits on the day it is dated; one posted on Saturday or Sunday belongs to the coming Monday
   function hwNoticeDay(it) { var d = hwDate(it), w = dWday(d); return w === 6 ? dAdd(d, 2) : w === 0 ? dAdd(d, 1) : d; }
@@ -1160,6 +1161,14 @@
     }
     var c = String(it.create_time || '').slice(0, 10), w = dWday(c);               // posted Mon-Wed: this week; Thu-Sun: the coming week
     return (it._week = dMonday(w >= 1 && w <= 3 ? c : dAdd(c, 7)));
+  }
+  // a sheet gets the 📄 link only when its notice really carries a file or a photo; a sheet that is only named (handed out in class) stays plain text
+  function hwHasFile(it) { return !!(it && (it.attachment_file || it.letter_head_image)); }
+  // the week's content notice: any title with "tuần" / "week" (one class calls it "Luyện tập tại nhà tuần 18"); when a week has several,
+  // the one named like "Nội dung học tập tuần" / "Weekly Lesson Content" wins, else the latest
+  function hwPickWeekly(list) {
+    var w = list.filter(function (it) { return hwKind(it) === 'weekly'; }).sort(function (a, b) { return String(b.create_time).localeCompare(String(a.create_time)); });
+    return w.filter(function (it) { return RE_WEEKLY_STRICT.test(it.announcement_subject || ''); })[0] || w[0] || null;
   }
   function hwSite(site) { return HW.ann[site] || (HW.ann[site] = { items: [], page: 0, done: false }); }
   // the list of announcements is read with the query id its own page uses; the id known from other accounts is the fallback
@@ -1319,7 +1328,8 @@
     var days = [0, 1, 2, 3, 4].map(function (i) { return dAdd(monday, i); }), items = hwSite(site).items.filter(function (it) { return hwKind(it) && hwWeekOf(it) === monday; });
     var byTime = function (a, b) { return String(a.create_time).localeCompare(String(b.create_time)); };
     var daily = items.filter(function (it) { return hwKind(it) === 'daily'; }).sort(byTime), notes = items.filter(function (it) { return hwKind(it) === 'notice'; }).sort(byTime);
-    var wk = items.filter(function (it) { return hwKind(it) === 'weekly'; }).sort(function (a, b) { return String(b.create_time).localeCompare(String(a.create_time)); })[0] || null;
+    var wk = hwPickWeekly(items);
+    notes = notes.concat(items.filter(function (it) { return hwKind(it) === 'weekly' && it !== wk; })).sort(byTime);      // the other "tuần" notices are read like any notice
     if (daily.some(function (it) { return dWday(hwDate(it)) === 6; })) days.push(dAdd(monday, 5));
     var out = { monday: monday, days: days, groups: {}, sheets: days.map(function () { return []; }), others: days.map(function () { return []; }), notices: days.map(function () { return []; }), weekly: [], weeklyAnn: wk, pdf: null, hasData: !!items.length };
     function cell(subj, book, di, v) {
@@ -1339,7 +1349,7 @@
     }
     function addNote(it, di, p) {
       p.items.forEach(function (x) { cell(x.subj, x.book, di, x.val); });
-      p.sheets.forEach(function (x) { out.sheets[di].push({ text: x.text, subj: hwSheetSubj(x.subj, x.text, ''), id: it.id }); });
+      p.sheets.forEach(function (x) { out.sheets[di].push({ text: x.text, subj: hwSheetSubj(x.subj, x.text, ''), id: it.id, att: hwHasFile(it) }); });
       var others = p.other;
       if (it.letter_head_image) {               // a photo attached to the note (a page of exercises): it belongs to the line that points to it
         var k = -1; others.forEach(function (x, j) { if (k < 0 && HW_IMGREF.test(x.text)) k = j; });
@@ -1367,11 +1377,11 @@
       var seenUrl = {};
       if (pd && pd.state === 'ok') {
         if (pd.hasDays) [1, 2, 3, 4, 5].forEach(function (n) {
-          pd.days[n].forEach(function (x) { if (x.book) cell(x.subj, x.book, n - 1, x.val); else if (x.sheet) out.sheets[n - 1].push({ text: x.sheet, subj: hwSheetSubj(x.subj, x.sheet, 'Tiếng Anh'), id: wk.id }); });
+          pd.days[n].forEach(function (x) { if (x.book) cell(x.subj, x.book, n - 1, x.val); else if (x.sheet) out.sheets[n - 1].push({ text: x.sheet, subj: hwSheetSubj(x.subj, x.sheet, 'Tiếng Anh'), id: wk.id, att: true }); });
         });
         else pd.week.forEach(function (x) {
           if (x.book) { var f = out.weekly.filter(function (w) { return w.label === x.book; })[0]; if (!f) out.weekly.push({ label: x.book, vals: [x.val], id: wk.id, subj: x.subj }); else if (f.vals.indexOf(x.val) < 0) f.vals.push(x.val); }
-          else if (x.sheet) out.weekly.push({ label: x.sheet, sheet: true, id: wk.id });
+          else if (x.sheet) out.weekly.push({ label: x.sheet, sheet: true, att: true, id: wk.id });
           else if (x.other) out.weekly.push({ label: x.other, id: wk.id });
         });
         if (pd.razkids) out.weekly.push({ label: 'Razkids', lines: pd.razkids, id: wk.id });
@@ -1384,7 +1394,7 @@
         var label = x.sheet || x.other; if (hasLinks && /^\d+ link/i.test(label)) return;
         if (hasRaz && /bài đọc|truyện đọc|reading books?/i.test(label)) return;        // "5 bài đọc của tuần" are the Razkids books listed above
         if (out.weekly.some(function (w) { return w.label.toLowerCase() === label.toLowerCase(); })) return;
-        out.weekly.push({ label: label, sheet: !!x.sheet, id: wk.id });
+        out.weekly.push({ label: label, sheet: !!x.sheet, att: hwHasFile(wk) || !!(pd && pd.state === 'ok'), id: wk.id });
       });
       // what the weekly file lists in detail need not be repeated as a vague "2 links / Razkid" note in the daily notes
       out.others = out.others.map(function (o) { return o.filter(function (x) { return !/^\+?\s*\d+\s*links?$|^razkids?$/i.test(x.text.trim()); }); });
@@ -1496,6 +1506,7 @@
       if (any(sheetsOf, s)) rows.push({ label: '', fill: function (td, i) {
         sheetsOf(s, i).forEach(function (x) {
           var ic = x.img ? '🖼️' : '📄';      // 🖼️: a photo attached to the note
+          if (!x.img && !x.att) { if (MOBILE) { var mk = el('span', 'kq-hwi', '📝'); mk.title = x.text; td.appendChild(mk); } else td.appendChild(el('span', 'kq-v kq-hwsheetx', x.text)); return; }
           if (MOBILE) { td.appendChild(hwA(site, x.id, ic, x.text)); return; }      // phone: the names are listed under the grid
           var a = hwA(site, x.id, ic + ' ' + x.text, (x.img ? 'Mở thông báo xem ảnh: ' : 'Mở thông báo có phiếu: ') + x.text); a.className = 'kq-hwsheet'; td.appendChild(a);
         });
@@ -1525,21 +1536,21 @@
       else if (w.links) w.links.forEach(function (x) { var sp = el('span', 'kq-v'), la = el('a', 'kq-hwlink', (x.label && x.label !== 'Link' ? hwBookName(x.label) : hwHost(x.url)) + ' ↗'); la.href = x.url; la.target = '_blank'; la.rel = 'noopener'; la.title = x.url; sp.appendChild(la); td.appendChild(sp); });
       else if (w.vals) td.appendChild(document.createTextNode(w.vals.join(' · ')));
       else if (w.link || sf) { var u = w.link || sf.url, la = el('a', 'kq-hwlink', 'Mở ' + hwHost(u) + ' ↗'); la.href = u; la.target = '_blank'; la.rel = 'noopener'; if (sf) la.title = 'Thư mục Story Fun ' + sf.n + ' (sách, audio, đáp án)'; td.appendChild(la); }
-      else if (w.sheet) td.appendChild(hwA(site, w.id, '📄', 'Mở thông báo có phiếu'));
+      else if (w.sheet && w.att) td.appendChild(hwA(site, w.id, '📄', 'Mở thông báo có phiếu'));
       else td.appendChild(document.createTextNode('✓'));
     }
-    function wLabel(w) { return (w.sheet ? '📄 ' : (w.link || w.links) ? '🔗 ' : '') + (w.vals ? hwBookName(w.label) : w.label); }
+    function wLabel(w) { return (w.sheet && w.att ? '📄 ' : (w.link || w.links) ? '🔗 ' : '') + (w.vals ? hwBookName(w.label) : w.label); }
     var hasOthers = W.others.some(function (o) { return o.length; }), after = [];
     var ocats = HW_OCATS.filter(function (c) { return W.others.some(function (o) { return o.some(function (x) { return hwOtherCat(x) === c; }); }); });
     if (MOBILE) {                    // phone: the grid keeps only the day columns; sheet names and Việc khác are listed under it
       if (W.sheets.some(function (d) { return d.length; })) {
-        var sb = el('div', 'kq-hwblock'); sb.appendChild(el('h3', '', '📄 Phiếu'));
+        var sb = el('div', 'kq-hwblock'); sb.appendChild(el('h3', '', 'Phiếu'));
         subjects.forEach(function (s) {
           if (!W.days.some(function (d, i) { return sheetsOf(s, i).length; })) return;
           sb.appendChild(el('h4', '', s));
           W.days.forEach(function (d, i) {
             sheetsOf(s, i).forEach(function (x) {
-              var row = el('div', 'kq-hwitem'), a = hwA(site, x.id, (x.img ? '🖼️ ' : '') + x.text, x.img ? 'Mở thông báo xem ảnh' : 'Mở thông báo có phiếu'); a.className = 'kq-hwsheet';
+              var row = el('div', 'kq-hwitem'), a = (x.img || x.att) ? hwA(site, x.id, (x.img ? '🖼️ ' : '📄 ') + x.text, x.img ? 'Mở thông báo xem ảnh' : 'Mở thông báo có phiếu') : el('span', 'kq-hwsheetx', x.text); if (x.img || x.att) a.className = 'kq-hwsheet';
               row.appendChild(el('b', '', DN[dWday(d)] + ' ' + dFmt(d))); row.appendChild(a); sb.appendChild(row);
             });
           });
@@ -1557,7 +1568,7 @@
     }
     wrap.appendChild(t); card.appendChild(wrap); after.forEach(function (n) { card.appendChild(n); }); body.appendChild(card);
     var foot = el('p', 'kq-hwnote'); foot.style.marginTop = '10px';
-    foot.textContent = 'Bảng được tách tự động từ nội dung thông báo của cô giáo; số trang ghi đúng như trong thông báo. Biểu tượng 📄 mở thông báo có phiếu đó, 🖼️ mở thông báo có ảnh cô gửi kèm. Nếu thấy thiếu hay sai, hãy mở thông báo gốc để đối chiếu.';
+    foot.textContent = 'Bảng được tách tự động từ nội dung thông báo của cô giáo; số trang ghi đúng như trong thông báo. Biểu tượng 📄 là phiếu có file đính kèm trong thông báo, 🖼️ là ảnh cô gửi kèm (bấm để mở thông báo); phiếu không có biểu tượng (trên điện thoại là 📝) là phiếu cô chỉ ghi tên, không gửi file kèm. Nếu thấy thiếu hay sai, hãy mở thông báo gốc để đối chiếu.';
     body.appendChild(foot);
   }
   async function openWeek() {                      // load what the chosen week needs, then draw (twice if a PDF has to be read)
@@ -1569,7 +1580,7 @@
       HW.busy = false;
       if (my !== HW.seq) return;
       renderHW();
-      var wk = hwSite(site).items.filter(function (it) { return hwKind(it) === 'weekly' && hwWeekOf(it) === HW.week; }).sort(function (a, b) { return String(b.create_time).localeCompare(String(a.create_time)); })[0];
+      var wk = hwPickWeekly(hwSite(site).items.filter(function (it) { return hwWeekOf(it) === HW.week; }));
       if (wk && (!HW.pdf[site + ':' + wk.id] || HW.pdf[site + ':' + wk.id].state === 'loading')) {
         var p = hwLoadPdf(site, wk); renderHW(); await p; if (my !== HW.seq) return;
         renderHW();
