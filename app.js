@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.27';
+  var VERSION = '1.28';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -821,7 +821,7 @@
     return null;
   }
   function hwText(h) {
-    return String(h || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p|li|tr|h\d|ul|ol|table)>/gi, '\n').replace(/<\/(td|th)>/gi, '\n')
+    return String(h || '').replace(/\r/g, '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p|li|tr|h\d|ul|ol|table)>/gi, '\n').replace(/<\/(td|th)>/gi, '\n')
       .replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&amp;/g, '&')
       .replace(/[ \t ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{2,}/g, '\n').trim();
   }
@@ -892,9 +892,22 @@
   function hwParseDay(html) {
     var out = { items: [], sheets: [], other: [] };
     var sec = hwSection(hwText(html)); if (!sec) return out;
-    var cur = '';
-    sec.split('\n').forEach(function (ln) {
+    var cur = '', raw = sec.split('\n'), skip = 0, BUL = /^\s*[-–•+*·]\s*/;
+    raw.forEach(function (ln, i) {
+      if (skip) { skip--; return; }
       ln = ln.replace(/^[\s\-–•+*·]+/, '').replace(/^\d{1,2}[.)]\s+(?=\D)/, '').trim();
+      // "ÔN TẬP KĨ CÁC ĐOẠN VĂN SAU:" + "- Tả đồ chơi" + "- Kể về …" is one paragraph, not three tasks: keep it whole
+      if (/:$/.test(ln) && BUL.test(raw[i + 1] || '')) {
+        var h0 = hwHeader(ln), head = h0 ? h0.rest : ln, bl = [];
+        for (var j = i + 1; j < raw.length && BUL.test(raw[j]); j++) bl.push(raw[j].replace(/^[\s\-–•+*·]+/, '').replace(/[.;\s]+$/, '').trim());
+        bl = bl.filter(Boolean);
+        if (head && bl.length && !bl.some(function (b) { return hwBook(b, cur) || HW_SHEET.test(b) || hwHeader(b) || /https?:\/\//.test(b); })) {
+          if (h0) cur = h0.subj;
+          var para = head + '\n' + bl.map(function (b) { return '- ' + b; }).join('\n');
+          out.other.push({ subj: /đoạn văn|bài văn|tập làm văn|văn (?:tả|kể|miêu tả)/iu.test(para) ? 'Tiếng Việt' : cur, text: para });
+          skip = j - i - 1; return;
+        }
+      }
       if (!ln || /^(?:BTVN|Môn học|Nội dung|Dặn dò)\s*:?$/i.test(ln) || /https?:\/\//.test(ln)) return;
       var h = hwHeader(ln);
       if (h) { cur = h.subj; ln = h.rest; if (!ln) return; }
@@ -1099,16 +1112,17 @@
     '#kq-ov .kq-hwt .kq-hwg.sheet th{background:var(--clay-pink)}#kq-ov .kq-hwt .kq-hwg.wk th{background:var(--clay-sage)}' +
     '#kq-ov .kq-hwt .kq-today{background:#FFF7E0}#kq-ov .kq-hwt thead .kq-today{background:var(--clay-peach)}' +
     '#kq-ov .kq-hwt .kq-v{display:block;font-weight:700;font-variant-numeric:tabular-nums}' +
-    '#kq-ov .kq-hwt .kq-vo{display:block;font-size:12px;color:var(--clay-muted);text-align:left;line-height:1.3}' +
+    '#kq-ov .kq-hwt .kq-vo{display:block;font-size:12px;color:var(--clay-muted);text-align:left;line-height:1.3;white-space:pre-line}' +
     '#kq-ov .kq-hwt .kq-hwwk{background:#F1FBF6;text-align:center;font-weight:700}' +
     '#kq-ov .kq-hwi{display:inline-block;font-size:20px;line-height:1;text-decoration:none;padding:2px 3px;border-radius:.5rem}' +
     '#kq-ov .kq-hwi:hover{background:#fff;transform:scale(1.15)}' +
     '#kq-ov .kq-hwlink{color:#6D28D9;font-weight:700;text-decoration:underline}#kq-ov .kq-hwwk .kq-v{font-weight:600}' +
     '#kq-ov.kq-hw .kq-wrap{padding-top:4px}#kq-ov.kq-hw .kq-bar{margin-bottom:4px;row-gap:4px}#kq-ov.kq-hw .kq-hwbar{margin:0 0 4px;row-gap:4px}#kq-ov.kq-hw .kq-hwnote{margin:0 0 4px}#kq-ov.kq-hw .kq-hwblock{margin-top:4px}#kq-ov.kq-hw .kq-hwcard .kq-table-wrap{margin-top:0}' +
     '#kq-ov .kq-hwempty{padding:28px 12px;text-align:center;color:var(--clay-muted)}' +
+    '#kq-ov .kq-hwdiag{font-size:12.5px;color:var(--clay-muted);text-align:center;margin:-8px 16px 18px;line-height:1.45}' +
     '#kq-ov .kq-hwt .kq-hwall{display:block;font-size:10.5px;font-weight:600;color:#237347}#kq-ov .kq-hwt .kq-hwtag{display:block;font-size:11px;font-weight:800;color:#6D28D9;text-transform:uppercase;letter-spacing:.02em;margin-bottom:1px}#kq-ov .kq-hwt tr.kq-hwfirst>*{border-top:2px solid rgba(55,65,81,.28)}#kq-ov .kq-hwsheet{display:block;font-size:12px;line-height:1.3;text-align:left;color:#6D28D9;font-weight:600;text-decoration:none;padding:2px 0}#kq-ov .kq-hwsheet:hover{text-decoration:underline}#kq-ov .kq-hwt .kq-hwg.oth th{background:var(--clay-peach)}#kq-ov .kq-hwblock h4{margin:8px 0 2px;font-size:12px;color:var(--clay-muted)}' +
     '@media (max-width:600px){#kq-ov .kq-hwt{font-size:11.5px;min-width:0;width:100%}#kq-ov .kq-hwt thead th.kq-hwsubjh{width:12%}#kq-ov .kq-hwt thead th.kq-hwbookh{width:33%}#kq-ov .kq-hwt .kq-hwsubj{font-size:10.5px;padding:5px 3px;overflow-wrap:break-word}#kq-ov .kq-hwt .kq-hwl{overflow-wrap:break-word;word-break:normal}#kq-ov .kq-hwt th,#kq-ov .kq-hwt td{padding:5px 2px;overflow-wrap:anywhere}#kq-ov .kq-hwt .kq-hwl{position:static;white-space:normal;font-size:11px;padding:5px 4px}#kq-ov .kq-hwt thead th{padding:5px 1px;font-size:11px}#kq-ov .kq-hwt thead th small{font-size:9.5px}#kq-ov .kq-hwcard{padding:.5rem}#kq-ov .kq-hwcard .kq-table-wrap{overflow-x:visible}#kq-ov .kq-hwi{font-size:16px;padding:0}#kq-ov .kq-hwrange{font-size:14px}' +
-    '#kq-ov .kq-hwblock{margin-top:12px;background:rgba(255,255,255,.55);border-radius:1rem;padding:8px 10px}#kq-ov .kq-hwblock.wk{background:#F1FBF6}#kq-ov .kq-hwblock h3{margin:0 0 6px;font-size:13px}#kq-ov .kq-hwitem{display:flex;gap:8px;font-size:12px;padding:4px 0;border-top:1px solid rgba(55,65,81,.1);align-items:baseline}#kq-ov .kq-hwitem.col{flex-direction:column;gap:2px}#kq-ov .kq-hwitem b{white-space:nowrap}#kq-ov .kq-hwitem.col b{white-space:normal}#kq-ov .kq-hwitem .kq-vo{color:var(--clay-text)}#kq-ov .kq-hwval .kq-v{display:block;font-weight:600}}';
+    '#kq-ov .kq-hwblock{margin-top:12px;background:rgba(255,255,255,.55);border-radius:1rem;padding:8px 10px}#kq-ov .kq-hwblock.wk{background:#F1FBF6}#kq-ov .kq-hwblock h3{margin:0 0 6px;font-size:13px}#kq-ov .kq-hwitem{display:flex;gap:8px;font-size:12px;padding:4px 0;border-top:1px solid rgba(55,65,81,.1);align-items:baseline}#kq-ov .kq-hwitem.col{flex-direction:column;gap:2px}#kq-ov .kq-hwitem b{white-space:nowrap}#kq-ov .kq-hwitem.col b{white-space:normal}#kq-ov .kq-hwitem .kq-vo{color:var(--clay-text);white-space:pre-line}#kq-ov .kq-hwval .kq-v{display:block;font-weight:600}}';
   style.textContent += HW_CSS;
 
   var HW = { sites: [], ann: {}, pdf: {}, names: {}, count: {}, pdfP: {}, kid: null, week: null, stamp: '', busy: false, seq: 0 };
@@ -1141,13 +1155,31 @@
     return (it._week = dMonday(w >= 1 && w <= 3 ? c : dAdd(c, 7)));
   }
   function hwSite(site) { return HW.ann[site] || (HW.ann[site] = { items: [], page: 0, done: false }); }
+  // the list of announcements is read with the query id its own page uses; the id known from other accounts is the fallback
+  async function hwQids(site) {
+    var a = hwSite(site); if (a.qids) return a.qids;
+    var ids = [];
+    try {
+      var h = await fetch('/' + site + '/appstart/site_worker_student_announcement', { credentials: 'same-origin' }).then(function (r) { return r.text(); });
+      var m = /data_query_id(?:"|&quot;):(?:"|&quot;)([a-z0-9]{8,})/.exec(h); if (m) ids.push(m[1]);
+    } catch (e) {}
+    if (ids.indexOf('3cnvtmo3iloo') < 0) ids.push('3cnvtmo3iloo');
+    return (a.qids = ids);
+  }
+  async function hwPage(site, qid, page) {
+    var r = await post('/' + site + '/appstart/site_worker_student_announcement/Model', { filter_name: '', filter_data: '', filter_text: '', id: null, ohke_prefix: null, master_object_class_name: null, master_object_class_code: null, ':field_subform_id': null, data_query_id: qid, ':master_readonly': null, master_key: null, father_master_key: null, params: [], page: page }, true);       // aschool counts list pages from 0
+    return entities(r.j && r.j.data && r.j.data.body ? r.j.data.body : r.t);
+  }
   async function hwFetch(site, pages) {
-    var a = hwSite(site);
+    var a = hwSite(site), qids = await hwQids(site);
     while (!a.done && a.page < pages) {
-      var r = await post('/' + site + '/appstart/site_worker_student_announcement/Model', { filter_name: '', filter_data: '', filter_text: '', id: null, ohke_prefix: null, master_object_class_name: null, master_object_class_code: null, ':field_subform_id': null, data_query_id: '3cnvtmo3iloo', ':master_readonly': null, master_key: null, father_master_key: null, params: [], page: a.page }, true)       // aschool counts list pages from 0;
-      var ents = entities(r.j && r.j.data && r.j.data.body ? r.j.data.body : r.t);
+      var ents = [];
+      if (a.page === 0 && !a.qid) {          // first page: use the first query id that returns announcements
+        for (var q = 0; q < qids.length && !ents.length; q++) { try { ents = await hwPage(site, qids[q], 0); } catch (e) { ents = []; } if (ents.length) a.qid = qids[q]; }
+        a.tried = qids.length;
+      } else ents = await hwPage(site, a.qid || qids[0], a.page);
       a.page++; a.items = a.items.concat(ents); if (ents.length < 20) a.done = true;
-          }
+    }
   }
   function hwOldest(site) { var a = hwSite(site), ks = a.items.map(function (it) { return hwKind(it) ? hwWeekOf(it) : null; }).filter(Boolean).sort(); return ks[0] || null; }
   async function hwEnsureWeek(site, monday) {        // load older pages until the week is covered
@@ -1400,7 +1432,17 @@
       else if (pd.state === 'error') note.appendChild(document.createTextNode(' · không đọc được file PDF, hãy mở thông báo để xem.'));
       body.appendChild(note);
     }
-    if (!W.hasData) { card.appendChild(el('div', 'kq-hwempty', HW.busy ? 'Đang tải thông báo của tuần này…' : 'Chưa có thông báo bài về nhà nào trong tuần này.')); body.appendChild(card); return; }
+    if (!W.hasData) {
+      card.appendChild(el('div', 'kq-hwempty', HW.busy ? 'Đang tải thông báo của tuần này…' : 'Chưa có thông báo bài về nhà nào trong tuần này.'));
+      if (!HW.busy) {          // say what was read, so that "nothing found" can be told from "found, but not in this week"
+        var A = hwSite(site), nd = A.items.filter(function (it) { return hwKind(it); }).length;
+        var dn = nd ? 'Đã đọc ' + A.items.length + ' thông báo, trong đó ' + nd + ' thông báo nhận xét/nội dung tuần (từ ' + hwWeeks(site)[0].split('-').reverse().slice(0, 2).join('/') + ' trở đi), nhưng không có thông báo nào của tuần này.'
+          : 'Đã đọc ' + A.items.length + ' thông báo của lớp nhưng không có thông báo nào có tiêu đề dạng "Nhận xét học sinh ngày …" hay "Nội dung học tập tuần …" nên không dựng được bảng. ' +
+            (A.items.length ? 'Tiêu đề gần nhất: ' + A.items.slice(0, 3).map(function (it) { return '"' + String(it.announcement_subject || '').slice(0, 60) + '"'; }).join('; ') + '.' : 'Không đọc được thông báo nào (mã truy vấn có thể khác).');
+        card.appendChild(el('div', 'kq-hwdiag', dn));
+      }
+      body.appendChild(card); return;
+    }
     var t = el('table', 'kq-table kq-hwt'), hr = t.createTHead().insertRow(), today = dToday(), ncol = W.days.length + 2;
     hr.appendChild(el('th', 'kq-hwsubjh', MOBILE ? 'Môn' : 'Môn học'));
     hr.appendChild(el('th', 'kq-hwbookh', MOBILE ? 'Sách' : 'Sách / bài tập'));
