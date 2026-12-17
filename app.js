@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.31';
+  var VERSION = '1.32';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -1162,8 +1162,9 @@
     var c = String(it.create_time || '').slice(0, 10), w = dWday(c);               // posted Mon-Wed: this week; Thu-Sun: the coming week
     return (it._week = dMonday(w >= 1 && w <= 3 ? c : dAdd(c, 7)));
   }
-  // a sheet gets the 📄 link only when its notice really carries a file or a photo; a sheet that is only named (handed out in class) stays plain text
-  function hwHasFile(it) { return !!(it && (it.attachment_file || it.letter_head_image)); }
+  // a sheet gets the 📄 link only when its notice carries an attached file; a photo is a sheet of its own (🖼️, shown apart), and a sheet
+  // that is only named (handed out in class) stays plain text
+  function hwHasFile(it) { return !!(it && it.attachment_file); }
   // the week's content notice: any title with "tuần" / "week" (one class calls it "Luyện tập tại nhà tuần 18"); when a week has several,
   // the one named like "Nội dung học tập tuần" / "Weekly Lesson Content" wins, else the latest
   function hwPickWeekly(list) {
