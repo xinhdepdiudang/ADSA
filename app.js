@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.28';
+  var VERSION = '1.29';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -889,9 +889,9 @@
   }
   var HW_BARENUM = new RegExp('^' + NUMX + '$', 'i');
   // One daily announcement -> { items:[{subj,book,val}], sheets:[{subj,text}], other:[{subj,text}] }
-  function hwParseDay(html) {
+  function hwParseDay(html, whole) {
     var out = { items: [], sheets: [], other: [] };
-    var sec = hwSection(hwText(html)); if (!sec) return out;
+    var txt = hwText(html), sec = hwSection(txt) || (whole ? txt : ''); if (!sec) return out;
     var cur = '', raw = sec.split('\n'), skip = 0, BUL = /^\s*[-–•+*·]\s*/;
     raw.forEach(function (ln, i) {
       if (skip) { skip--; return; }
@@ -909,6 +909,7 @@
         }
       }
       if (!ln || /^(?:BTVN|Môn học|Nội dung|Dặn dò)\s*:?$/i.test(ln) || /https?:\/\//.test(ln)) return;
+      if (/^(?:kính (?:gửi|chào|thưa)|thân (?:gửi|chào)|chào (?:các|quý|bố mẹ|phụ huynh|cả nhà)|dear\b|trân trọng|(?:cô |giáo viên |gvcn )?(?:xin )?(?:chân thành )?cảm ơn)/i.test(ln)) return;      // greetings and thanks are not tasks
       var h = hwHeader(ln);
       if (h) { cur = h.subj; ln = h.rest; if (!ln) return; }
       ln = ln.replace(/^BTVN\s*:?\s*/i, '');
@@ -1137,7 +1138,9 @@
   function dToday() { var n = new Date(); return n.getFullYear() + '-' + pad(n.getMonth() + 1) + '-' + pad(n.getDate()); }
 
   var RE_DAILY = /nh[aậ][nt] x[eé]t (?:h[oọ]c sinh|buổi học) ng[aà]y/i, RE_WEEKLY = /nội dung học tập tuần|weekly (?:lesson )?content/i, RE_WEEKLY_EN = /weekly (?:lesson )?content/i;
-  function hwKind(it) { var s = it.announcement_subject || ''; return RE_DAILY.test(s) ? 'daily' : RE_WEEKLY.test(s) ? 'weekly' : null; }
+  function hwKind(it) { var s = it.announcement_subject || ''; return RE_DAILY.test(s) ? 'daily' : RE_WEEKLY.test(s) ? 'weekly' : 'notice'; }
+  // any other notice of the class sits on the day it is dated; one posted on Saturday or Sunday belongs to the coming Monday
+  function hwNoticeDay(it) { var d = hwDate(it), w = dWday(d); return w === 6 ? dAdd(d, 2) : w === 0 ? dAdd(d, 1) : d; }
   function hwDate(it) {
     var s = it.announcement_subject || '', c = String(it.create_time || '').slice(0, 10), m, k = null;
     if ((m = /(\d{1,2})\s*[\/.-]\s*(\d{1,2})\s*[\/.-]\s*(20\d{2})/.exec(s)) || (m = /ngày\s*(\d{1,2})\s*tháng\s*(\d{1,2})\s*năm\s*(20\d{2})/i.exec(s))) k = m[3] + '-' + pad(+m[2]) + '-' + pad(+m[1]);
@@ -1148,6 +1151,7 @@
     if (it._week) return it._week;
     var kind = hwKind(it), d = hwDate(it), m;
     if (kind === 'daily') return (it._week = dMonday(d));
+    if (kind === 'notice') return (it._week = dMonday(hwNoticeDay(it)));
     if ((m = /từ\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*đến\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(20\d{2})/i.exec(it.announcement_subject || ''))) {
       var y = +m[5] - (+m[2] > +m[4] ? 1 : 0); return (it._week = dMonday(y + '-' + pad(+m[2]) + '-' + pad(+m[1])));
     }
@@ -1300,12 +1304,21 @@
     return dflt || 'Khác';
   }
   // Everything shown for one child and one week
+  var HW_NOTICE_HW = /bài tập|btvn|về nhà|dặn dò|homework|nhiệm vụ học tập/i;
+  // a notice is homework when its text has a homework part ("Bài tập về nhà", "Dặn dò", "BTVN"), when its title says so,
+  // or when two or more of its lines start with a subject ("Toán: …", "Tiếng Việt: …")
+  function hwNoticeParse(it) {
+    if (it._p) return it._p;
+    var txt = hwText(it.announcement_text), heads = txt.split('\n').filter(function (l) { return hwHeader(l.replace(/^[\s\-–•+*·]+/, '').replace(/^\d{1,2}[.)]\s+(?=\D)/, '').trim()); }).length;
+    return (it._p = hwParseDay(it.announcement_text, HW_NOTICE_HW.test(it.announcement_subject || '') || heads >= 2));
+  }
   function hwBuild(site, monday) {
     var days = [0, 1, 2, 3, 4].map(function (i) { return dAdd(monday, i); }), items = hwSite(site).items.filter(function (it) { return hwKind(it) && hwWeekOf(it) === monday; });
-    var daily = items.filter(function (it) { return hwKind(it) === 'daily'; }).sort(function (a, b) { return String(a.create_time).localeCompare(String(b.create_time)); });
+    var byTime = function (a, b) { return String(a.create_time).localeCompare(String(b.create_time)); };
+    var daily = items.filter(function (it) { return hwKind(it) === 'daily'; }).sort(byTime), notes = items.filter(function (it) { return hwKind(it) === 'notice'; }).sort(byTime);
     var wk = items.filter(function (it) { return hwKind(it) === 'weekly'; }).sort(function (a, b) { return String(b.create_time).localeCompare(String(a.create_time)); })[0] || null;
     if (daily.some(function (it) { return dWday(hwDate(it)) === 6; })) days.push(dAdd(monday, 5));
-    var out = { monday: monday, days: days, groups: {}, sheets: days.map(function () { return []; }), others: days.map(function () { return []; }), weekly: [], weeklyAnn: wk, pdf: null, hasData: !!items.length };
+    var out = { monday: monday, days: days, groups: {}, sheets: days.map(function () { return []; }), others: days.map(function () { return []; }), notices: days.map(function () { return []; }), weekly: [], weeklyAnn: wk, pdf: null, hasData: !!items.length };
     function cell(subj, book, di, v) {
       var g = out.groups[subj || 'Khác'] || (out.groups[subj || 'Khác'] = {}), r = g[book] || (g[book] = days.map(function () { return []; })), c = r[di];
       if (v === '✓') { if (!c.length) c.push(v); return; }
@@ -1321,9 +1334,7 @@
       }
       if (c.indexOf(v) < 0) c.push(v);
     }
-    daily.forEach(function (it) {
-      var di = days.indexOf(hwDate(it)); if (di < 0) return;
-      var p = it._p || (it._p = hwParseDay(it.announcement_text));
+    function addNote(it, di, p) {
       p.items.forEach(function (x) { cell(x.subj, x.book, di, x.val); });
       p.sheets.forEach(function (x) { out.sheets[di].push({ text: x.text, subj: hwSheetSubj(x.subj, x.text, ''), id: it.id }); });
       var others = p.other;
@@ -1333,7 +1344,21 @@
         else out.sheets[di].push({ text: 'Ảnh cô gửi kèm thông báo', subj: 'Khác', id: it.id, img: true });
       }
       others.forEach(function (x) { out.others[di].push({ text: x.text, id: it.id, subj: x.subj }); });
+    }
+    daily.forEach(function (it) {
+      var di = days.indexOf(hwDate(it)); if (di < 0) return;
+      addNote(it, di, it._p || (it._p = hwParseDay(it.announcement_text)));
     });
+    // classes name their daily note differently ("Nhận xét…", "Dặn dò…", anything): every other notice whose text has a homework
+    // part counts as a daily note; notices without one (fees, menus, meetings) are left out
+    var nHw = 0;
+    notes.forEach(function (it) {
+      var di = days.indexOf(hwNoticeDay(it)); if (di < 0) return;
+      var p = hwNoticeParse(it);
+      if (p.items.length || p.sheets.length || p.other.length) { addNote(it, di, p); nHw++; }
+      else out.notices[di].push({ text: String(it.announcement_subject || '').trim(), id: it.id });
+    });
+    out.hasData = !!(daily.length || wk || nHw);
     if (wk) {
       var pd = HW.pdf[site + ':' + wk.id]; out.pdf = pd || null;
       var seenUrl = {};
@@ -1435,10 +1460,10 @@
     if (!W.hasData) {
       card.appendChild(el('div', 'kq-hwempty', HW.busy ? 'Đang tải thông báo của tuần này…' : 'Chưa có thông báo bài về nhà nào trong tuần này.'));
       if (!HW.busy) {          // say what was read, so that "nothing found" can be told from "found, but not in this week"
-        var A = hwSite(site), nd = A.items.filter(function (it) { return hwKind(it); }).length;
-        var dn = nd ? 'Đã đọc ' + A.items.length + ' thông báo, trong đó ' + nd + ' thông báo nhận xét/nội dung tuần (từ ' + hwWeeks(site)[0].split('-').reverse().slice(0, 2).join('/') + ' trở đi), nhưng không có thông báo nào của tuần này.'
-          : 'Đã đọc ' + A.items.length + ' thông báo của lớp nhưng không có thông báo nào có tiêu đề dạng "Nhận xét học sinh ngày …" hay "Nội dung học tập tuần …" nên không dựng được bảng. ' +
-            (A.items.length ? 'Tiêu đề gần nhất: ' + A.items.slice(0, 3).map(function (it) { return '"' + String(it.announcement_subject || '').slice(0, 60) + '"'; }).join('; ') + '.' : 'Không đọc được thông báo nào (mã truy vấn có thể khác).');
+        var A = hwSite(site), wks = hwWeeks(site), tt = [].concat.apply([], W.notices).map(function (x) { return '"' + x.text.slice(0, 60) + '"'; });
+        var dn = !A.items.length ? 'Không đọc được thông báo nào của lớp.'
+          : tt.length ? 'Tuần này lớp có ' + tt.length + ' thông báo nhưng không thấy phần bài về nhà (Bài tập về nhà / BTVN / Dặn dò / tên môn học như "Toán:") trong nội dung: ' + tt.slice(0, 5).join('; ') + (tt.length > 5 ? '…' : '.')
+          : 'Đã đọc ' + A.items.length + ' thông báo của lớp (từ ' + wks[0].split('-').reverse().slice(0, 2).join('/') + ' trở đi), nhưng không có thông báo nào trong tuần này.';
         card.appendChild(el('div', 'kq-hwdiag', dn));
       }
       body.appendChild(card); return;
