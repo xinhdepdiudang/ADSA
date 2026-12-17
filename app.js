@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.29';
+  var VERSION = '1.30';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -889,6 +889,7 @@
   }
   var HW_BARENUM = new RegExp('^' + NUMX + '$', 'i');
   // One daily announcement -> { items:[{subj,book,val}], sheets:[{subj,text}], other:[{subj,text}] }
+  var HW_LEADIN = /^(?:các )?(?:con|em|hs|học sinh) (?:hãy |cần |nhớ |cố gắng |về nhà )?(?:hoàn thành|làm|thực hiện)\s+(?:các |những |đầy đủ (?:các )?)?(?:bài tập|btvn|bt|nhiệm vụ|việc|bài)(?: về nhà| học tập| được giao)?(?:\s+(?:sau(?: đây)?|dưới đây))?\s*[:.!]?$/i;
   function hwParseDay(html, whole) {
     var out = { items: [], sheets: [], other: [] };
     var txt = hwText(html), sec = hwSection(txt) || (whole ? txt : ''); if (!sec) return out;
@@ -896,6 +897,8 @@
     raw.forEach(function (ln, i) {
       if (skip) { skip--; return; }
       ln = ln.replace(/^[\s\-–•+*·]+/, '').replace(/^\d{1,2}[.)]\s+(?=\D)/, '').trim();
+      // a lead-in such as "Con hoàn thành các bài tập sau:" / "Con hoàn thành các nhiệm vụ sau:" only introduces the list
+      if (HW_LEADIN.test(ln)) return;
       // "ÔN TẬP KĨ CÁC ĐOẠN VĂN SAU:" + "- Tả đồ chơi" + "- Kể về …" is one paragraph, not three tasks: keep it whole
       if (/:$/.test(ln) && BUL.test(raw[i + 1] || '')) {
         var h0 = hwHeader(ln), head = h0 ? h0.rest : ln, bl = [];
