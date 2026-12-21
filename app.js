@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.34';
+  var VERSION = '1.35';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -1068,7 +1068,7 @@
         rows.forEach(function (r) { r.book = r.items.sort(function (a, b) { return a.y - b.y || a.x - b.x; }).map(function (i) { return i.s; }).join(' '); });
         var asg = hwAssignRows(rows, dayLab.sort(function (a, b) { return a.y - b.y; }));
         // a row without its own book name (merged cell) takes the series of the nearest row of the same day
-        rows.forEach(function (r, a) { r.series = hwSeriesFromBook(r.book); r.day = asg[a]; });
+        rows.forEach(function (r, a) { r.series = r.own = hwSeriesFromBook(r.book); r.day = asg[a]; });
         rows.forEach(function (r) {
           if (r.series) return; var best = 1e9;
           rows.forEach(function (o) { if (o !== r && o.day === r.day && o.series && Math.abs(o.c - r.c) < best) { best = Math.abs(o.c - r.c); r.series = o.series; } });
@@ -1078,6 +1078,9 @@
           var r = rows[k], day = asg[k]; if (!r || !day) return;
           var it = hwEntryToItem(e.text, hwSubjFromBook(r.book), r.series);
           if (it) { if (it.book) it.subj = it.subj || hwSubjFromBook(r.book); res.days[day].push(it); }
+          // every other line of the Homework column is a task too ("Review the worksheets", "Write each new word 2 lines",
+          // "Record a video and send it to your teacher"): keep it, with the book of its own row (a borrowed one could be wrong)
+          else if (e.text.replace(/[^\p{L}]/gu, '').length > 2) res.days[day].push({ other: e.text, series: r.own || '' });
         });
       } else {
         // no day column: section headings give the book series
@@ -1117,6 +1120,7 @@
     '#kq-ov .kq-hwt .kq-today{background:#FFF7E0}#kq-ov .kq-hwt thead .kq-today{background:var(--clay-peach)}' +
     '#kq-ov .kq-hwt .kq-v{display:block;font-weight:700;font-variant-numeric:tabular-nums}' +
     '#kq-ov .kq-hwt .kq-vo{display:block;font-size:12px;color:var(--clay-muted);text-align:left;line-height:1.3;white-space:pre-line}' +
+    '#kq-ov .kq-hwt .kq-vbk{color:var(--clay-text);margin-top:3px}' +
     '#kq-ov .kq-hwt .kq-hwwk{background:#F1FBF6;text-align:center;font-weight:700}' +
     '#kq-ov .kq-hwi{display:inline-block;font-size:20px;line-height:1;text-decoration:none;padding:2px 3px;border-radius:.5rem}' +
     '#kq-ov .kq-hwi:hover{background:#fff;transform:scale(1.15)}' +
@@ -1347,20 +1351,27 @@
     notes = notes.concat(items.filter(function (it) { return hwKind(it) === 'weekly' && it !== wk; })).sort(byTime);      // the other "tuần" notices are read like any notice
     if (daily.some(function (it) { return dWday(hwDate(it)) === 6; })) days.push(dAdd(monday, 5));
     var out = { monday: monday, days: days, groups: {}, sheets: days.map(function () { return []; }), others: days.map(function () { return []; }), notices: days.map(function () { return []; }), weekly: [], weeklyAnn: wk, pdf: null, hasData: !!items.length };
+    // English books are one row per series ("Oxford Discover 1"), the cell naming the part: "Workbook 74–75", "Student Book 58–59",
+    // next to the other tasks of that book ("Write each new word 2 lines")
     function cell(subj, book, di, v) {
+      var pre = '', m = subj === 'Tiếng Anh' && /^(.+?) (OD\d?|OPW\d?|MOET)$/.exec(book);
+      if (m) { book = m[2]; pre = m[1] + ' '; }
       var g = out.groups[subj || 'Khác'] || (out.groups[subj || 'Khác'] = {}), r = g[book] || (g[book] = days.map(function () { return []; })), c = r[di];
-      if (v === '✓') { if (!c.length) c.push(v); return; }
-      var i = c.indexOf('✓'); if (i >= 0) c.splice(i, 1);
+      var mark = pre ? pre.trim() : '✓';                  // a book named without pages
+      if (v === '✓') { if (!c.some(function (x) { return x === mark || (pre && x.indexOf(pre) === 0); }) && (pre || !c.length)) c.push(mark); return; }
+      var i = c.indexOf(mark); if (i >= 0) c.splice(i, 1);
+      if (!pre && (i = c.indexOf('✓')) >= 0) c.splice(i, 1);
       var ns = hwNums(v);
       if (ns) {                                  // the same pages from the daily note and the weekly file are shown once
         for (var j = 0; j < c.length; j++) {
-          var es = hwNums(c[j]); if (!es) continue;
+          if (pre && c[j].indexOf(pre) !== 0) continue;
+          var es = hwNums(c[j].slice(pre.length)); if (!es) continue;
           if (hwSub(ns, es)) return;
-          if (hwSub(es, ns)) { c[j] = v; return; }
-          var u = Object.assign({}, es, ns); c[j] = hwRuns(u); return;
+          if (hwSub(es, ns)) { c[j] = pre + v; return; }
+          var u = Object.assign({}, es, ns); c[j] = pre + hwRuns(u); return;
         }
       }
-      if (c.indexOf(v) < 0) c.push(v);
+      if (c.indexOf(pre + v) < 0) c.push(pre + v);
     }
     function addNote(it, di, p) {
       p.items.forEach(function (x) { cell(x.subj, x.book, di, x.val); });
@@ -1392,10 +1403,18 @@
       var seenUrl = {};
       if (pd && pd.state === 'ok') {
         if (pd.hasDays) [1, 2, 3, 4, 5].forEach(function (n) {
-          pd.days[n].forEach(function (x) { if (x.book) cell(x.subj, x.book, n - 1, x.val); else if (x.sheet) out.sheets[n - 1].push({ text: x.sheet, subj: hwSheetSubj(x.subj, x.sheet, 'Tiếng Anh'), id: wk.id, att: true }); });
+          pd.days[n].forEach(function (x) { if (x.book) cell(x.subj, x.book, n - 1, x.val); else if (x.sheet) out.sheets[n - 1].push({ text: x.sheet, subj: hwSheetSubj(x.subj, x.sheet, 'Tiếng Anh'), id: wk.id, att: true });
+            else if (x.other) {        // a task of a book goes in that book's row; only tasks without a book are "Việc khác"
+              var ot = x.other.replace(/[.\s]+$/, '');
+              if (x.series) cell('Tiếng Anh', x.series, n - 1, ot);
+              else if (!out.others[n - 1].some(function (o) { return o.text.toLowerCase() === ot.toLowerCase(); })) out.others[n - 1].push({ text: ot, id: wk.id, subj: 'Tiếng Anh' });
+            } });
         });
         else pd.week.forEach(function (x) {
-          if (x.book) { var f = out.weekly.filter(function (w) { return w.label === x.book; })[0]; if (!f) out.weekly.push({ label: x.book, vals: [x.val], id: wk.id, subj: x.subj }); else if (f.vals.indexOf(x.val) < 0) f.vals.push(x.val); }
+          if (x.book) {
+            var bm = /^(.+?) (OD\d?|OPW\d?|MOET)$/.exec(x.book), bl = bm ? bm[2] : x.book, bv = bm ? bm[1] + (x.val === '✓' ? '' : ' ' + x.val) : x.val;      // "Oxford Discover 4 | Workbook 12–15"
+            var f = out.weekly.filter(function (w) { return w.label === bl; })[0]; if (!f) out.weekly.push({ label: bl, vals: [bv], id: wk.id, subj: x.subj }); else if (f.vals.indexOf(bv) < 0) f.vals.push(bv);
+          }
           else if (x.sheet) out.weekly.push({ label: x.sheet, sheet: true, att: true, id: wk.id });
           else if (x.other) out.weekly.push({ label: x.other, id: wk.id });
         });
@@ -1516,6 +1535,7 @@
     // Tiếng Anh (with the weekly content) comes last, after every other subject and "Khác"
     var subjRank = function (x) { if (x === 'Tiếng Anh') return 200; if (x === 'Khác') return 100; var i = SUBJ_ORDER.indexOf(x); return i < 0 ? 99 : i; };
     var subjects = Object.keys(subjSet).sort(function (x, y) { return subjRank(x) - subjRank(y); });
+    var bookTasks = [];        // phone: a book's tasks in words are listed under the grid, the cell keeps the pages and a ✏️
     subjects.forEach(function (s) {
       var rows = [];
       if (any(sheetsOf, s)) rows.push({ label: '', fill: function (td, i) {
@@ -1528,7 +1548,15 @@
       } });
       Object.keys(W.groups[s] || {}).sort().forEach(function (book) {
         var cells = W.groups[s][book];
-        rows.push({ label: hwBookName(book), fill: function (td, i) { cells[i].forEach(function (v) { td.appendChild(el('span', 'kq-v', v)); }); } });
+        var part = function (v) { return /^(?:Workbook|Student Book|Study Guide|Grammar book)\b/.test(v) ? 0 : 1; };      // the book's pages first, then its other tasks
+        rows.push({ label: hwBookName(book), fill: function (td, i) { cells[i].slice().sort(function (x, y) { return part(x) - part(y); }).forEach(function (v) {
+          // a task in words ("Write each new word 2 lines") is a bullet line, the pages stay bold
+          if (s === 'Tiếng Anh' && part(v) && /[A-Za-z]{3,}/.test(v) && !/^(?:unit|bài)\b/i.test(v)) {
+            if (!MOBILE) return td.appendChild(el('span', 'kq-vo kq-vbk', '• ' + v));
+            bookTasks.push({ book: hwBookName(book), i: i, text: v });
+            if (!td.querySelector('.kq-hwi')) { var mk = el('span', 'kq-hwi', '✏️'); mk.title = v; td.appendChild(mk); }
+          } else td.appendChild(el('span', 'kq-v', v));
+        }); } });
       });
       if (!MOBILE && any(othersOf, s)) rows.push({ label: 'Việc khác', fill: function (td, i) { othersOf(s, i).forEach(function (x) { td.appendChild(otherNode(x)); }); } });
       if (s === 'Tiếng Anh') { var seenW = {}; W.weekly.forEach(function (w) { var k = wLabel(w).toLowerCase(); if (seenW[k] && !w.vals && !w.lines && !w.links) return; seenW[k] = 1; rows.push({ label: wLabel(w), wk: w }); }); }
@@ -1571,6 +1599,16 @@
           });
         });
         after.push(sb);
+      }
+      if (bookTasks.length) {
+        var bb = el('div', 'kq-hwblock'); bb.appendChild(el('h3', '', '✏️ Bài tập theo sách (Tiếng Anh)'));
+        bookTasks.map(function (x) { return x.book; }).filter(function (x, k, a) { return a.indexOf(x) === k; }).forEach(function (bk) {
+          bb.appendChild(el('h4', '', bk));
+          bookTasks.filter(function (x) { return x.book === bk; }).sort(function (x, y) { return x.i - y.i; }).forEach(function (x) {
+            var row = el('div', 'kq-hwitem'); row.appendChild(el('b', '', DN[dWday(W.days[x.i])] + ' ' + dFmt(W.days[x.i]))); row.appendChild(el('span', 'kq-vo', '• ' + x.text)); bb.appendChild(row);
+          });
+        });
+        after.push(bb);
       }
       if (hasOthers) {
         var ob = el('div', 'kq-hwblock'); ob.appendChild(el('h3', '', 'Việc khác'));
