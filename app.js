@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.38';
+  var VERSION = '1.39';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -1281,7 +1281,9 @@
   // the one named like "Nội dung học tập tuần" / "Weekly Lesson Content" wins, else the latest
   function hwPickWeekly(list) {
     var w = list.filter(function (it) { return hwKind(it) === 'weekly'; }).sort(function (a, b) { return String(b.create_time).localeCompare(String(a.create_time)); });
-    return w.filter(function (it) { return RE_WEEKLY_STRICT.test(it.announcement_subject || ''); })[0] || w[0] || null;
+    // "Nội dung học tập tuần" / "Weekly Lesson Content" first, then the one with the weekly file ("Kế hoạch học tập … tuần 20"
+    // carries the PDF, "Luyện tập tại nhà tuần 19" only links), then the latest
+    return w.filter(function (it) { return RE_WEEKLY_STRICT.test(it.announcement_subject || ''); })[0] || w.filter(hwHasFile)[0] || w[0] || null;
   }
   function hwSite(site) { return HW.ann[site] || (HW.ann[site] = { items: [], page: 0, done: false }); }
   // the list of announcements is read with the query id its own page uses; the id known from other accounts is the fallback
@@ -1401,10 +1403,12 @@
     var h = String(html || '').replace(/<a\s[^>]*?href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, function (_, u, inner) {
       var shown = inner.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').trim();
       return '\u0001' + (/^https?:\/\/\S+$/i.test(shown) ? shown : u.replace(/&amp;/g, '&')) + '\u0002';
-    }), out = [], seen = {};
+    }), out = [], seen = {}, sec = '', SEC = /(?:^|[^\p{L}\p{N}])[A-HĐ]\s*[.)]\s+([^\n:\u0001]{3,70})/gu;
     hwText(h).split('\n').forEach(function (l) {
+      var s1; SEC.lastIndex = 0; while ((s1 = SEC.exec(l.split('\u0001')[0]))) sec = s1[1].replace(/[\s.:\-–]+$/, '').trim();
       var m = /^(.*?)\u0001([^\u0002]+)\u0002/.exec(l); if (!m || seen[m[2]] || !/^https?:/i.test(m[2])) return; seen[m[2]] = 1;
-      var lab = m[1].replace(/[\s:\-–]+$/, '').replace(/^[\s\-–•+*]+/, '').replace(/^\d+\s*\.\s*/, '').trim();
+      var lab = m[1].replace(/[\s:\-–]+$/, '').replace(/^[\s\-–•+*]+/, '').replace(/^\d+\s*\.\s*/, '').trim(), n = /^link\s*(\d*)$/i.exec(lab);
+      if ((!lab || n) && sec) lab = sec + (n && n[1] ? ' (' + n[1] + ')' : '');        // "Link 1:" under "A. Ôn tập Phonics – Long u"
       out.push({ label: lab || 'Link', url: m[2] });
     });
     return out;
@@ -1467,7 +1471,10 @@
     var byTime = function (a, b) { return String(a.create_time).localeCompare(String(b.create_time)); };
     var daily = items.filter(function (it) { return hwKind(it) === 'daily'; }).sort(byTime), notes = items.filter(function (it) { return hwKind(it) === 'notice'; }).sort(byTime);
     var wk = hwPickWeekly(items);
-    notes = notes.concat(items.filter(function (it) { return hwKind(it) === 'weekly' && it !== wk; })).sort(byTime);      // the other "tuần" notices are read like any notice
+    // the other "tuần" notices are read like any notice, unless they were posted before the week (Thu-Sun): their links join the week's
+    var wkx = items.filter(function (it) { return hwKind(it) === 'weekly' && it !== wk; });
+    notes = notes.concat(wkx.filter(function (it) { return days.indexOf(hwNoticeDay(it)) >= 0; })).sort(byTime);
+    wkx = wkx.filter(function (it) { return days.indexOf(hwNoticeDay(it)) < 0; });
     if (daily.some(function (it) { return dWday(hwDate(it)) === 6; })) days.push(dAdd(monday, 5));
     var out = { monday: monday, days: days, groups: {}, sheets: days.map(function () { return []; }), others: days.map(function () { return []; }), notices: days.map(function () { return []; }), weekly: [], weeklyAnn: wk, pdf: null, hasData: !!items.length };
     // English books are one row per series ("Oxford Discover 1"), the cell naming the part: "Workbook 74–75", "Student Book 58–59",
@@ -1540,7 +1547,7 @@
         if (pd.razkids) out.weekly.push({ label: 'Razkids', lines: pd.razkids, id: wk.id });
         (pd.links || []).forEach(function (l) { if (!seenUrl[l.url]) { seenUrl[l.url] = 1; out.weekly.push({ label: l.label, link: l.url, id: wk.id }); } });
       }
-      hwLinks(wk.announcement_text).forEach(function (l) { if (!seenUrl[l.url]) { seenUrl[l.url] = 1; out.weekly.push({ label: l.label, link: l.url, id: wk.id }); } });
+      [wk].concat(wkx).forEach(function (a) { hwLinks(a.announcement_text).forEach(function (l) { if (!seenUrl[l.url]) { seenUrl[l.url] = 1; out.weekly.push({ label: l.label, link: l.url, id: a.id }); } }); });
       var hasLinks = out.weekly.some(function (w) { return w.link; });
       var hasRaz = out.weekly.some(function (w) { return w.label === 'Razkids' && w.lines; });
       hwWeeklyText(wk.announcement_text).forEach(function (x) {
