@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.36';
+  var VERSION = '1.37';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -1039,6 +1039,22 @@
     });
     return out;
   }
+  // The words of a row's Lesson Content cell ("Vocabulary: warm, hot, …", "Words: moon, zoo" + "Extra words: roof, pool"):
+  // a list goes on while the next line starts in lower case ("… eat ice" / "cream, drink …" / "flowers")
+  var HW_WLAB = /^(Vocabulary|New words|Words|Extra words)\s*:\s*(.*)$/i;
+  function hwRowWords(items, top, bottom, maxX) {
+    var inRow = items.filter(function (i) { return i.y >= top - 3 && i.y <= bottom + 3 && i.x < maxX; });
+    var lab = inRow.filter(function (i) { return HW_WLAB.test(i.s); }).sort(function (a, b) { return a.x - b.x; })[0]; if (!lab) return '';
+    var out = [], cur = null;
+    hwLines(inRow.filter(function (i) { return i.x >= lab.x - 2; }), 3).forEach(function (l) {
+      var m = HW_WLAB.exec(l.s);
+      if (m) { cur = { k: m[1], w: m[2] }; out.push(cur); return; }
+      if (cur && Math.abs(l.x - lab.x) <= 15 && (!cur.w || /^[a-z]/.test(l.s) || /,\s*$/.test(cur.w))) { cur.w += (cur.w ? ' ' : '') + l.s; return; }
+      cur = null;
+    });
+    out = out.filter(function (x) { return x.w.trim(); });
+    return out.map(function (x) { return (out.length > 1 && /extra/i.test(x.k) ? 'Extra words: ' : '') + x.w.replace(/\s+/g, ' ').replace(/[,.\s]+$/, ''); }).join('; ');
+  }
   async function hwParsePdf(lib, data, year) {
     var pages = await hwPdfPages(lib, data), res = { range: hwPdfRange(pages, year), days: { 1: [], 2: [], 3: [], 4: [], 5: [] }, week: [], hasDays: false, razkids: null, links: [] };
     var seenRazkids = false;
@@ -1081,7 +1097,11 @@
           if (it) { if (it.book) it.subj = it.subj || hwSubjFromBook(r.book); res.days[day].push(it); }
           // every other line of the Homework column is a task too ("Review the worksheets", "Write each new word 2 lines",
           // "Record a video and send it to your teacher"): keep it, with the book of its own row (a borrowed one could be wrong)
-          else if (e.text.replace(/[^\p{L}]/gu, '').length > 2) res.days[day].push({ other: e.text, series: r.own || '' });
+          else if (e.text.replace(/[^\p{L}]/gu, '').length > 2) {
+            var ot = e.text, wl = /^write each (?:new )?words?\b/i.test(ot) ? hwRowWords(body, r.top, r.bottom, pgH ? pgH.x - 12 : hx - 12) : '';
+            if (wl) ot = ot.replace(/[.\s]+$/, '') + ': ' + wl;      // which words: from the Lesson Content cell of the same row
+            res.days[day].push({ other: ot, series: r.own || '' });
+          }
         });
       } else {
         // no day column: section headings give the book series
@@ -1123,6 +1143,7 @@
     '#kq-ov .kq-hwt .kq-vo{display:block;font-size:12px;color:var(--clay-muted);text-align:left;line-height:1.3;white-space:pre-line}' +
     '#kq-ov .kq-hwt .kq-vbk{color:var(--clay-text);margin-top:3px}' +
     '#kq-ov .kq-hwt .kq-hwwk{background:#F1FBF6;text-align:center;font-weight:700}' +
+    '#kq-ov .kq-hwt .kq-hwdue{display:inline-block;margin:2px 6px;padding:1px 8px;border-radius:999px;background:#FDE68A;color:#78350F;font-size:12px;font-weight:800}' +
     '#kq-ov .kq-hwi{display:inline-block;font-size:20px;line-height:1;text-decoration:none;padding:2px 3px;border-radius:.5rem}' +
     '#kq-ov .kq-hwi:hover{background:#fff;transform:scale(1.15)}' +
     '#kq-ov .kq-hwlink{color:#6D28D9;font-weight:700;text-decoration:underline}#kq-ov .kq-hwwk .kq-v{font-weight:600}' +
@@ -1247,6 +1268,14 @@
     } catch (e) { HW.pdf[key] = { state: 'error' }; }
     return HW.pdf[key];
   }
+  // When a weekend task is handed in: "mang nộp … vào thứ Hai tuần tới", "để thứ 2 nộp", "Thứ 4 tuần sau, cô sẽ thu chấm"
+  // -> 0..4 (Monday..Friday of the week the weekly notice is for), else null
+  var HW_DOW = { '2': 0, hai: 0, '3': 1, ba: 1, '4': 2, 'tư': 2, '5': 3, 'năm': 3, '6': 4, 'sáu': 4 };
+  function hwDue(t) {
+    var D = 'thứ\\s*(2|3|4|5|6|hai|ba|tư|năm|sáu)(?![\\p{L}\\d])';
+    var m = new RegExp(D + '[^.\\n]{0,40}?(?:nộp|thu)|(?:nộp|thu)[^.\\n]{0,40}?' + D, 'iu').exec(t || '');
+    if (!m) return null; var k = (m[1] || m[2]).toLowerCase(); return k in HW_DOW ? HW_DOW[k] : null;
+  }
   function hwWeeklyText(html) {      // "Nhiệm vụ cuối tuần": the lines that start with "Con ..." are the week's tasks
     var t = hwText(html), a = /Nhiệm vụ cuối tuần\s*:?/i.exec(t); if (!a) return [];
     var rest = t.slice(a.index + a[0].length), e = /(?:^|\n)[^\n]*Cô đính kèm/i.exec(rest); if (e) rest = rest.slice(0, e.index);
@@ -1259,10 +1288,10 @@
         var body = lines.slice(h.i + 1, k + 1 < heads.length ? heads[k + 1].i : lines.length).join(' '), m;
         if (/raz-?\s*kids/i.test(h.t)) return out.push({ other: 'Razkids' });
         if (/live\s*work\s*sheets?|bài tập bổ trợ online|\blinks?\b/i.test(h.t)) { if ((m = /(\d+)\s*link/i.exec(body))) out.push({ other: m[1] + ' link luyện online (cô gửi trong thông báo)' }); return; }
-        if (/weekend\s*work\s*sheet|phiếu cuối tuần/i.test(h.t)) return out.push({ sheet: h.t });
+        if (/weekend\s*work\s*sheet|phiếu cuối tuần/i.test(h.t)) return out.push({ sheet: h.t, due: hwDue(body) });
         // a heading that names no part (pages, unit, lesson), such as "Oxford Discover 1 - Workbook" or "File tài liệu", only
         // introduces the teacher's remarks on how the class is doing: it is not a task of the week
-        if (hwStory(h.t) || /(?:^|[^\p{L}])(?:p\.?|pages?|trang|unit|lesson|bài|tiết)\s*\d/iu.test(h.t)) out.push({ other: h.t });
+        if (hwStory(h.t) || /(?:^|[^\p{L}])(?:p\.?|pages?|trang|unit|lesson|bài|tiết)\s*\d/iu.test(h.t)) out.push({ other: h.t, due: hwDue(body) });
       });
       return out.slice(0, 8);
     }
@@ -1271,9 +1300,10 @@
       var m;
       if (/razkids/i.test(l)) return out.push({ other: 'Razkids' });
       if ((m = /(\d+)\s*link/i.exec(l))) return out.push({ other: m[1] + ' link luyện online (cô gửi trong thông báo)' });
-      if ((m = /phiếu[^.,;]*?\d+/i.exec(l))) return out.push({ sheet: m[0].charAt(0).toUpperCase() + m[0].slice(1) });
+      var due = hwDue(l);
+      if ((m = /phiếu[^.,;]*?\d+/i.exec(l))) return out.push({ sheet: m[0].charAt(0).toUpperCase() + m[0].slice(1), due: due });
       l = l.replace(/^Con\s+(?:bắt đầu\s+)?(?:hoàn thành|làm tiếp|làm|đọc|ôn)\s+/i, '').split(/\.\s|\s\(|\s(?:và|để)\s/)[0].replace(/[.\s]+$/, '');
-      if (l) out.push({ other: l });
+      if (l) out.push({ other: l, due: due });
     });
     return out.slice(0, 8);
   }
@@ -1406,7 +1436,7 @@
       var seenUrl = {};
       if (pd && pd.state === 'ok') {
         if (pd.hasDays) [1, 2, 3, 4, 5].forEach(function (n) {
-          pd.days[n].forEach(function (x) { if (x.book) cell(x.subj, x.book, n - 1, x.val); else if (x.sheet) out.sheets[n - 1].push({ text: x.sheet, subj: hwSheetSubj(x.subj, x.sheet, 'Tiếng Anh'), id: wk.id, att: true });
+          pd.days[n].forEach(function (x) { if (x.book) cell(x.subj, x.book, n - 1, x.val); else if (x.sheet) out.sheets[n - 1].push({ text: x.sheet, subj: hwSheetSubj(x.subj, x.sheet, 'Tiếng Anh'), id: wk.id, att: false });
             else if (x.other) {        // a task of a book goes in that book's row; only tasks without a book are "Việc khác"
               var ot = x.other.replace(/[.\s]+$/, '');
               if (x.series) cell('Tiếng Anh', x.series, n - 1, ot);
@@ -1418,7 +1448,7 @@
             var bm = /^(.+?) (OD\d?|OPW\d?|MOET)$/.exec(x.book), bl = bm ? bm[2] : x.book, bv = bm ? bm[1] + (x.val === '✓' ? '' : ' ' + x.val) : x.val;      // "Oxford Discover 4 | Workbook 12–15"
             var f = out.weekly.filter(function (w) { return w.label === bl; })[0]; if (!f) out.weekly.push({ label: bl, vals: [bv], id: wk.id, subj: x.subj }); else if (f.vals.indexOf(bv) < 0) f.vals.push(bv);
           }
-          else if (x.sheet) out.weekly.push({ label: x.sheet, sheet: true, att: true, id: wk.id });
+          else if (x.sheet) out.weekly.push({ label: x.sheet, sheet: true, att: false, id: wk.id });      // the weekly notice's one file is the Weekly Content, not the sheet
           else if (x.other) out.weekly.push({ label: x.other, id: wk.id });
         });
         if (pd.razkids) out.weekly.push({ label: 'Razkids', lines: pd.razkids, id: wk.id });
@@ -1430,8 +1460,9 @@
       hwWeeklyText(wk.announcement_text).forEach(function (x) {
         var label = x.sheet || x.other; if (hasLinks && /^\d+ link/i.test(label)) return;
         if (hasRaz && /bài đọc|truyện đọc|reading books?/i.test(label)) return;        // "5 bài đọc của tuần" are the Razkids books listed above
-        if (out.weekly.some(function (w) { return w.label.toLowerCase() === label.toLowerCase(); })) return;
-        out.weekly.push({ label: label, sheet: !!x.sheet, att: hwHasFile(wk) || !!(pd && pd.state === 'ok'), id: wk.id });
+        var same = out.weekly.filter(function (w) { return w.label.toLowerCase() === label.toLowerCase(); })[0];
+        if (same) { if (x.due != null && same.due == null) same.due = x.due; return; }
+        out.weekly.push({ label: label, sheet: !!x.sheet, att: false, id: wk.id, due: x.due });      // a sheet named in the text is not attached
       });
       // what the weekly file lists in detail need not be repeated as a vague "2 links / Razkid" note in the daily notes
       out.others = out.others.map(function (o) { return o.filter(function (x) { return !/^\+?\s*\d+\s*links?$|^razkids?$/i.test(x.text.trim()); }); });
@@ -1583,7 +1614,8 @@
       else if (w.vals) td.appendChild(document.createTextNode(w.vals.join(' · ')));
       else if (w.link || sf) { var u = w.link || sf.url, la = el('a', 'kq-hwlink', 'Mở ' + hwHost(u) + ' ↗'); la.href = u; la.target = '_blank'; la.rel = 'noopener'; if (sf) la.title = 'Thư mục Story Fun ' + sf.n + ' (sách, audio, đáp án)'; td.appendChild(la); }
       else if (w.sheet && w.att) td.appendChild(hwA(site, w.id, '📄', 'Mở thông báo có phiếu'));
-      else td.appendChild(document.createTextNode('✓'));
+      else if (w.due == null) td.appendChild(document.createTextNode(w.sheet ? 'Hoàn thành phiếu' : '✓'));
+      if (w.due != null && W.days[w.due]) { var dd = W.days[w.due]; td.appendChild(el('span', 'kq-hwdue', 'Nộp ' + DN[dWday(dd)] + ' ' + dFmt(dd))); }      // the day the cô collects it
     }
     function wLabel(w) { return (w.sheet && w.att ? '📄 ' : (w.link || w.links) ? '🔗 ' : '') + (w.vals ? hwBookName(w.label) : w.label); }
     var hasOthers = W.others.some(function (o) { return o.length; }), after = [];
