@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.37';
+  var VERSION = '1.38';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -958,8 +958,8 @@
     return ls.map(function (l) { l.parts.sort(function (a, b) { return a.x - b.x; }); var s = ''; l.parts.forEach(function (p, i) { s += (i && p.x - (l.parts[i - 1].x + l.parts[i - 1].w) > 1.5 ? ' ' : '') + p.s; }); return { y: l.y, x: l.parts[0].x, s: s.replace(/\s+/g, ' ') }; });
   }
   var HW_MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-  function hwPdfRange(pages, year) {
-    var txt = hwLines(pages[0].items.filter(function (i) { return i.y < 115; })).map(function (l) { return l.s; }).join(' ');
+  function hwPdfRange(pages, year) { return hwRangeText(hwLines(pages[0].items.filter(function (i) { return i.y < 115; })).map(function (l) { return l.s; }).join(' '), year); }
+  function hwRangeText(txt, year) {
     var m = /(\d{1,2})(?:st|nd|rd|th)?\s*([A-Za-z]{3,9})?\s*[–-]\s*(\d{1,2})(?:st|nd|rd|th)?\s*([A-Za-z]{3,9})/.exec(txt), wk = /WEEK\s*(\d+)/i.exec(txt);
     if (!m) return { no: wk ? +wk[1] : null, from: null };
     var mo = HW_MONTHS[(m[2] || m[4]).slice(0, 3).toLowerCase()]; if (!mo) return { no: wk ? +wk[1] : null, from: null };
@@ -1118,6 +1118,92 @@
     res.links.forEach(function (l) { res.week.push({ link: l }); });
     return res;
   }
+  // ---------- Weekly content as PowerPoint (.pptx) ----------
+  // Some weeks the cô attaches the slide itself instead of a PDF: a zip of XML. The tables give the same rows as the PDF.
+  async function hwUnzip(buf, want) {
+    var dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), e = buf.length - 22, out = {}, dec = new TextDecoder();
+    while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('not a zip');
+    var n = dv.getUint16(e + 10, true), p = dv.getUint32(e + 16, true);
+    for (var k = 0; k < n; k++) {
+      var method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+      var name = dec.decode(buf.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
+      if (!want(name)) continue;
+      var ds = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), raw = buf.subarray(ds, ds + csize);
+      if (method === 0) out[name] = dec.decode(raw);
+      else if (method === 8) out[name] = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    }
+    return out;
+  }
+  function hwXmlText(x) {
+    return x.replace(/<a:br\s*\/>|<\/a:p>/g, '\n').replace(/<a:t>([^<]*)<\/a:t>|<[^>]+>/g, function (_, t) { return t || ''; })
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, function (_, c) { return String.fromCharCode(+c); }).replace(/&amp;/g, '&');
+  }
+  // a cell -> { paras:[text], span, rowSpan, merged }
+  function hwPptCells(tr) {
+    var out = [], re = /<a:tc(\s[^>]*)?(?:\/>|>([\s\S]*?)<\/a:tc>)/g, m;
+    while ((m = re.exec(tr))) {
+      var at = m[1] || '', body = m[2] || '', paras = [];
+      (body.match(/<a:p>[\s\S]*?<\/a:p>/g) || []).forEach(function (pp) { hwXmlText(pp).split('\n').forEach(function (t) { t = t.replace(/\s+/g, ' ').trim(); if (t) paras.push(t); }); });
+      var g = /gridSpan="(\d+)"/.exec(at), rs = /rowSpan="(\d+)"/.exec(at);
+      out.push({ paras: paras, text: paras.join(' '), span: g ? +g[1] : 1, rowSpan: rs ? +rs[1] : 1, merged: /hMerge="1"|vMerge="1"/.test(at), vMerge: /vMerge="1"/.test(at) });
+    }
+    return out;
+  }
+  async function hwParsePptx(buf, year) {
+    var files = await hwUnzip(buf, function (n) { return /^ppt\/slides\/slide\d+\.xml$/.test(n); });
+    var names = Object.keys(files).sort(function (a, b) { return +/\d+/.exec(a)[0] - +/\d+/.exec(b)[0]; });
+    var res = { range: { no: null, from: null }, days: { 1: [], 2: [], 3: [], 4: [], 5: [] }, week: [], hasDays: false, razkids: null, links: [] };
+    names.forEach(function (nm, si) {
+      var x = files[nm];
+      if (!si) {
+        var head = (x.replace(/<a:tbl>[\s\S]*?<\/a:tbl>/g, ' ').match(/<p:sp>[\s\S]*?<\/p:sp>/g) || []).map(function (sp) { return hwXmlText(sp).replace(/\s+/g, ' '); }).join(' ');
+        res.range = hwRangeText(head, year);
+      }
+      (x.match(/<a:tbl>[\s\S]*?<\/a:tbl>/g) || []).forEach(function (tbl) {
+        var rows = (tbl.match(/<a:tr[\s>][\s\S]*?<\/a:tr>/g) || []).map(hwPptCells); if (!rows.length) return;
+        // Razkids / Links box: first column names the row
+        rows.forEach(function (r) {
+          if (!r.length) return; var k = r[0].text, rest = r.slice(1);
+          if (/^Razkids$/i.test(k)) {
+            var books = []; rest.forEach(function (c) { c.paras.forEach(function (t) { t = t.replace(/^Name\s*:?\s*/i, '').replace(/^[-–•]\s*/, '').trim(); if (t) books.push(hwRazNorm(t)); }); });
+            if (books.length && !res.razkids) res.razkids = books;
+          } else if (/^Links?$/i.test(k)) rest.forEach(function (c) { c.paras.forEach(function (t) { var m = /^(.*?)\s*:?\s*(https?:\/\/\S+)/.exec(t); if (m) res.links.push({ label: (m[1].replace(/^\d+\s*\.\s*/, '').replace(/[\s:]+$/, '') || 'Link'), url: m[2] }); }); });
+        });
+        var hdr = rows[0].map(function (c) { return c.text; }), hwCol = hdr.findIndex(function (t) { return /^Homework$/i.test(t); }); if (hwCol < 0) return;
+        var dayCol = hdr.findIndex(function (t) { return /^Day$/i.test(t); }), bookCol = hdr.findIndex(function (t) { return /^Book$/i.test(t); }), conCol = hdr.findIndex(function (t) { return /^Content$/i.test(t); });
+        var series = '', day = 0, book = '', bookLeft = 0;
+        rows.slice(1).forEach(function (r) {
+          var live = r.filter(function (c) { return !c.merged || c.vMerge; }), whole = r.length && r[0].span >= hdr.length;
+          if (whole) {          // a section heading across the table: "OXFORD DISCOVER 4", "MOET", "EXTRA ACTIVITIES"
+            var t = r[0].text, m;
+            if ((m = /^OXFORD DISCOVER\s*(\d)/i.exec(t))) series = 'OD' + m[1]; else if (/^MOET\b/i.test(t)) series = 'MOET'; else if (/ADVANCED GRAMMAR|EXTRA ACTIVITIES|MOCK TEST/i.test(t)) series = '';
+            return;
+          }
+          if (live.length < 2) return;
+          if (dayCol >= 0 && r[dayCol]) { if (!r[dayCol].vMerge) { var d = HW_DAYS[(r[dayCol].text || '').toLowerCase().slice(0, 4).replace(/[^a-z]/g, '')] || HW_DAYS[(r[dayCol].text || '').toLowerCase().slice(0, 3)]; if (d) day = d; } }
+          if (bookCol >= 0 && r[bookCol]) { if (!r[bookCol].vMerge) { book = r[bookCol].text; bookLeft = r[bookCol].rowSpan; } }
+          var own = bookCol >= 0 ? hwSeriesFromBook(book) : series, cell = r[hwCol]; if (!cell) return;
+          var ents = []; cell.paras.forEach(function (t) { var b = /^[-–•]\s*/.test(t); t = t.replace(/^[-–•]\s*/, '').trim(); if (!t || /^[-–]$/.test(t)) return; if (!b && ents.length && /^[a-z(]/.test(t)) ents[ents.length - 1] += ' ' + t; else ents.push(t); });
+          ents.forEach(function (t) {
+            var it = hwEntryToItem(t, bookCol >= 0 ? hwSubjFromBook(book) : 'Tiếng Anh', own);
+            if (!it) {
+              if (t.replace(/[^\p{L}]/gu, '').length <= 2) return;
+              if (/^write each (?:new )?words?\b/i.test(t) && conCol >= 0 && r[conCol]) {        // which words: the Content cell of the same row
+                var wl = []; r[conCol].paras.forEach(function (q) { var m = HW_WLAB.exec(q); if (m && m[2]) wl.push((/extra/i.test(m[1]) ? 'Extra words: ' : '') + m[2].replace(/[,.\s]+$/, '')); });
+                if (wl.length) t = t.replace(/[.\s]+$/, '') + ': ' + wl.join('; ');
+              }
+              it = { other: t, series: own || '' };
+              if (bookCol < 0 && hwCol > 0 && r[0] && r[0].text && !/^[-–]$/.test(r[0].text)) it.lesson = r[0].text;      // the Lesson cell names it: "MOCK TEST 07" | "Do Mock Test 07 again"
+            }
+            if (dayCol >= 0 && day) { res.hasDays = true; res.days[day].push(it); } else res.week.push(it);
+          });
+        });
+      });
+    });
+    if (res.razkids) res.week.push({ razkids: res.razkids });
+    res.links.forEach(function (l) { res.week.push({ link: l }); });
+    return res;
+  }
 // HW-PARSE>>
 // <<HW-UI
   // ---------- Bài về nhà: data + screen ----------
@@ -1259,10 +1345,10 @@
       if (!it.attachment_file) throw new Error('no file');
       var page = await fetch(hwLink(site, it.id), { credentials: 'same-origin' }).then(function (r) { return r.text(); });
       var m = /https:\/\/id\.aschool\.edu\.vn\/\d+\/appstart\/reader\/[^"'\s]+\/cso:8:\d+/.exec(page); if (!m) throw new Error('no link');
-      var resp = await fetch(m[0], { credentials: 'same-origin' });
-      if (!/pdf/i.test(resp.headers.get('content-type') || '')) throw new Error('not pdf');
-      var lib = await hwPdfLib();
-      var data = await hwParsePdf(lib, new Uint8Array(await resp.arrayBuffer()), +hwDate(it).slice(0, 4));
+      var resp = await fetch(m[0], { credentials: 'same-origin' }), ct = resp.headers.get('content-type') || '', yr = +hwDate(it).slice(0, 4), data;
+      if (/presentationml/i.test(ct) || /\.pptx\b/i.test(resp.headers.get('content-disposition') || '')) data = await hwParsePptx(new Uint8Array(await resp.arrayBuffer()), yr);      // the slide itself, not a PDF
+      else if (/pdf/i.test(ct)) data = await hwParsePdf(await hwPdfLib(), new Uint8Array(await resp.arrayBuffer()), yr);
+      else throw new Error('not pdf');
       data.state = 'ok'; HW.pdf[key] = data;
       if (data.range && data.range.from) { var mon = dMonday(data.range.from); if (mon !== hwWeekOf(it)) it._week = mon; }   // the file knows its own week
     } catch (e) { HW.pdf[key] = { state: 'error' }; }
@@ -1449,7 +1535,7 @@
             var f = out.weekly.filter(function (w) { return w.label === bl; })[0]; if (!f) out.weekly.push({ label: bl, vals: [bv], id: wk.id, subj: x.subj }); else if (f.vals.indexOf(bv) < 0) f.vals.push(bv);
           }
           else if (x.sheet) out.weekly.push({ label: x.sheet, sheet: true, att: false, id: wk.id });      // the weekly notice's one file is the Weekly Content, not the sheet
-          else if (x.other) out.weekly.push({ label: x.other, id: wk.id });
+          else if (x.other) out.weekly.push(x.lesson ? { label: x.lesson, text: x.other, id: wk.id } : { label: x.other, id: wk.id });
         });
         if (pd.razkids) out.weekly.push({ label: 'Razkids', lines: pd.razkids, id: wk.id });
         (pd.links || []).forEach(function (l) { if (!seenUrl[l.url]) { seenUrl[l.url] = 1; out.weekly.push({ label: l.label, link: l.url, id: wk.id }); } });
@@ -1612,6 +1698,7 @@
       if (w.lines) w.lines.forEach(function (x) { x = x.replace(/^[-–•]\s*/, ''); var ru = hwRazUrl(x), sp = el('span', 'kq-v'); if (ru) { var ra = el('a', 'kq-hwlink', x); ra.href = ru; ra.target = '_blank'; ra.rel = 'noopener'; ra.title = 'Mở bài đọc trên Google Drive'; sp.appendChild(ra); } else sp.textContent = x; td.appendChild(sp); });
       else if (w.links) w.links.forEach(function (x) { var sp = el('span', 'kq-v'), la = el('a', 'kq-hwlink', (x.label && x.label !== 'Link' ? hwBookName(x.label) : hwHost(x.url)) + ' ↗'); la.href = x.url; la.target = '_blank'; la.rel = 'noopener'; la.title = x.url; sp.appendChild(la); td.appendChild(sp); });
       else if (w.vals) td.appendChild(document.createTextNode(w.vals.join(' · ')));
+      else if (w.text) td.appendChild(document.createTextNode(w.text));
       else if (w.link || sf) { var u = w.link || sf.url, la = el('a', 'kq-hwlink', 'Mở ' + hwHost(u) + ' ↗'); la.href = u; la.target = '_blank'; la.rel = 'noopener'; if (sf) la.title = 'Thư mục Story Fun ' + sf.n + ' (sách, audio, đáp án)'; td.appendChild(la); }
       else if (w.sheet && w.att) td.appendChild(hwA(site, w.id, '📄', 'Mở thông báo có phiếu'));
       else if (w.due == null) td.appendChild(document.createTextNode(w.sheet ? 'Hoàn thành phiếu' : '✓'));
