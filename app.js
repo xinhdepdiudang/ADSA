@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.33';
+  var VERSION = '1.34';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -1245,8 +1245,21 @@
   function hwWeeklyText(html) {      // "Nhiệm vụ cuối tuần": the lines that start with "Con ..." are the week's tasks
     var t = hwText(html), a = /Nhiệm vụ cuối tuần\s*:?/i.exec(t); if (!a) return [];
     var rest = t.slice(a.index + a[0].length), e = /(?:^|\n)[^\n]*Cô đính kèm/i.exec(rest); if (e) rest = rest.slice(0, e.index);
-    var out = [];
-    rest.split('\n').forEach(function (l) {
+    var out = [], lines = rest.split('\n');
+    // since Week 18 every task is a numbered heading ("2. Story Fun 2 – Unit 2") and the lines under it only explain it
+    var HEAD = /^\d{1,2}\s*[.)]\s+(\S.{1,90})$/, heads = [];
+    lines.forEach(function (l, i) { var m = HEAD.exec(l.trim()); if (m && !/https?:\/\//.test(l)) heads.push({ i: i, t: m[1].replace(/[\s:.]+$/, '') }); });
+    if (heads.length >= 2) {
+      heads.forEach(function (h, k) {
+        var body = lines.slice(h.i + 1, k + 1 < heads.length ? heads[k + 1].i : lines.length).join(' '), m;
+        if (/raz-?\s*kids/i.test(h.t)) return out.push({ other: 'Razkids' });
+        if (/live\s*work\s*sheets?|bài tập bổ trợ online|\blinks?\b/i.test(h.t)) { if ((m = /(\d+)\s*link/i.exec(body))) out.push({ other: m[1] + ' link luyện online (cô gửi trong thông báo)' }); return; }
+        if (/weekend\s*work\s*sheet|phiếu cuối tuần/i.test(h.t)) return out.push({ sheet: h.t });
+        out.push({ other: h.t });
+      });
+      return out.slice(0, 8);
+    }
+    lines.forEach(function (l) {
       l = l.replace(/^[\s\-–•+*]+/, '').trim(); if (!/^Con\s/i.test(l) || /https?:\/\//.test(l)) return;
       var m;
       if (/razkids/i.test(l)) return out.push({ other: 'Razkids' });
