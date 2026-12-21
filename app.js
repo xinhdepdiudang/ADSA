@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.35';
+  var VERSION = '1.36';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -58,6 +58,7 @@
 #kq-ov.kq-static details.kq-sec{margin:0 0 16px;color:var(--clay-text);font-size:15px}
 #kq-ov.kq-static details.kq-sec>summary{font-size:18px;font-weight:800;padding:12px 18px;background:var(--clay-pink);border:var(--clay-rim);border-radius:1.5rem;margin-bottom:14px}
 #kq-ov .kq-meta{color:var(--clay-muted);font-size:13px;margin:6px 0 14px;display:flex;flex-wrap:wrap;align-items:center;row-gap:8px}
+#kq-ov .kq-ver{margin:18px 0 2px;text-align:center;font-size:12px;color:var(--clay-muted)}
 #kq-ov .kq-updated{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:1rem;border:var(--clay-rim);background:var(--clay-mint);color:var(--clay-text);font-size:14px;font-weight:700}
 #kq-ov .kq-updated svg{flex:none}
 #kq-ov .kq-updated b{font-weight:800;font-size:16px;font-variant-numeric:tabular-nums}
@@ -152,7 +153,7 @@
   ov.innerHTML = '<div class="kq-wrap"><div class="kq-bar"><div class="kq-head"><h1 class="kq-title">Thay đổi qua các bài kiểm tra</h1>' +
     (SNAP ? '</div></div>' : '<button class="kq-act" data-a="hw" type="button" disabled>Xem bài về nhà</button></div><div class="kq-acts"><button class="kq-act" data-a="save" type="button" disabled>📱 Lưu bản xem trên điện thoại</button>' +
     '<button class="kq-act" data-a="reload" type="button">↻ Tải lại</button><button class="kq-act" data-a="close" type="button">✕ Đóng</button></div></div>') +
-    '<p class="kq-meta"></p><div class="kq-saved" role="status" aria-live="polite"></div><div class="kq-body"></div></div>';
+    '<p class="kq-meta"></p><div class="kq-saved" role="status" aria-live="polite"></div><div class="kq-body"></div><p class="kq-ver">Phiên bản ' + VERSION + '</p></div>';
   document.body.appendChild(ov);
   var prevOverflow = document.documentElement.style.overflow;
   document.documentElement.style.overflow = 'hidden';
@@ -1259,7 +1260,9 @@
         if (/raz-?\s*kids/i.test(h.t)) return out.push({ other: 'Razkids' });
         if (/live\s*work\s*sheets?|bài tập bổ trợ online|\blinks?\b/i.test(h.t)) { if ((m = /(\d+)\s*link/i.exec(body))) out.push({ other: m[1] + ' link luyện online (cô gửi trong thông báo)' }); return; }
         if (/weekend\s*work\s*sheet|phiếu cuối tuần/i.test(h.t)) return out.push({ sheet: h.t });
-        out.push({ other: h.t });
+        // a heading that names no part (pages, unit, lesson), such as "Oxford Discover 1 - Workbook" or "File tài liệu", only
+        // introduces the teacher's remarks on how the class is doing: it is not a task of the week
+        if (hwStory(h.t) || /(?:^|[^\p{L}])(?:p\.?|pages?|trang|unit|lesson|bài|tiết)\s*\d/iu.test(h.t)) out.push({ other: h.t });
       });
       return out.slice(0, 8);
     }
