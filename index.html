@@ -131,8 +131,12 @@ details[open] summary{margin-bottom:10px}
 </div></section>
 
 <section class="band" id="cai-dat" style="padding-top:0"><div class="wrap">
-  <h2>Cài đặt một lần trên máy tính</h2>
-  <div class="warn" id="phone" hidden>Công cụ này dùng trên máy tính. Hãy mở trang này trên máy tính để cài đặt.</div>
+  <h2>Cài đặt một lần</h2>
+  <div class="devtabs" role="tablist" aria-label="Thiết bị">
+    <button type="button" role="tab" data-p="p-pc" aria-selected="true">💻 Máy tính</button>
+    <button type="button" role="tab" data-p="p-ios" aria-selected="false">📱 iPhone</button>
+    <button type="button" role="tab" data-p="p-and" aria-selected="false">🤖 Android</button>
+  </div>
 
   <!-- ===== Máy tính ===== -->
   <div class="panel" id="p-pc">
@@ -174,6 +178,32 @@ details[open] summary{margin-bottom:10px}
       </figure>
     </div>
     <div class="dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+  </div>
+  <!-- ===== iPhone (Safari) ===== -->
+  <div class="panel" id="p-ios" hidden>
+    <p class="lead" style="margin:0 0 12px">Dùng trình duyệt <b>Safari</b> (app ID cloud của trường không chạy được công cụ này). Làm trên chính iPhone, mở trang này bằng Safari.</p>
+    <div class="steps">
+      <figure class="step"><figcaption><span class="num">1</span><span>Bấm nút dưới đây để <b>sao chép mã</b> của nút xem điểm.</span></figcaption>
+        <div class="act"><button type="button" class="copy bm" data-copy="bm">Sao chép mã</button><span class="msg"></span></div>
+      </figure>
+      <figure class="step"><figcaption><span class="num">2</span><span>Bấm nút <b>Chia sẻ</b> (ô vuông có mũi tên ⬆︎) ở thanh dưới của Safari, chọn <b>Thêm dấu trang</b>, rồi bấm <b>Lưu</b>.</span></figcaption></figure>
+      <figure class="step"><figcaption><span class="num">3</span><span>Bấm nút <b>Dấu trang</b> (📖) → <b>Sửa</b> → chạm vào dấu trang vừa lưu. Đổi tên thành <b>Xem điểm</b>. Ở ô địa chỉ bên dưới: xoá hết, giữ tay vào ô → <b>Dán</b>. Bấm <b>Xong</b>.</span></figcaption></figure>
+      <figure class="step"><figcaption><span class="num">4</span><span>Từ lần sau: mở <a href="https://id.aschool.edu.vn/" target="_blank" rel="noopener">id.aschool.edu.vn</a> bằng Safari, đăng nhập, rồi bấm 📖 → <b>Xem điểm</b>.</span></figcaption></figure>
+    </div>
+    <div class="dots" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
+  </div>
+  <!-- ===== Android (Chrome) ===== -->
+  <div class="panel" id="p-and" hidden>
+    <p class="lead" style="margin:0 0 12px">Dùng trình duyệt <b>Chrome</b> (app ID cloud của trường không chạy được công cụ này). Làm trên chính điện thoại, mở trang này bằng Chrome.</p>
+    <div class="steps">
+      <figure class="step"><figcaption><span class="num">1</span><span>Bấm nút dưới đây để <b>sao chép mã</b> của nút xem điểm.</span></figcaption>
+        <div class="act"><button type="button" class="copy bm" data-copy="bm">Sao chép mã</button><span class="msg"></span></div>
+      </figure>
+      <figure class="step"><figcaption><span class="num">2</span><span>Bấm <b>⋮</b> ở góc trên bên phải, rồi bấm <b>☆</b> để thêm dấu trang.</span></figcaption></figure>
+      <figure class="step"><figcaption><span class="num">3</span><span>Bấm <b>⋮</b> → <b>Dấu trang</b> → <b>Dấu trang trên thiết bị di động</b>. Bấm <b>⋮</b> cạnh dấu trang vừa thêm → <b>Chỉnh sửa</b>. Tên: <b>xemdiem</b>. Ô URL: xoá hết, giữ tay vào ô → <b>Dán</b>. Bấm mũi tên ← để lưu.</span></figcaption></figure>
+      <figure class="step"><figcaption><span class="num">4</span><span>Từ lần sau: mở <a href="https://id.aschool.edu.vn/" target="_blank" rel="noopener">id.aschool.edu.vn</a> bằng Chrome, đăng nhập. Chạm vào ô địa chỉ, gõ <b>xemdiem</b>, rồi chạm vào dòng <b>☆ xemdiem</b> hiện ra bên dưới. Đừng bấm Enter.</span></figcaption></figure>
+    </div>
+    <div class="dots" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
   </div>
 
 </div></section>
@@ -247,7 +277,7 @@ details[open] summary{margin-bottom:10px}
     <p style="margin-top:14px">Trên máy tính, có thể chạy một lần không cần dấu trang: bấm nút dưới để sao chép mã dành cho Console (giống mã dấu trang, chỉ bỏ phần <i>javascript:</i> ở đầu). Trên trang aschool, bấm <kbd>F12</kbd>, chọn thẻ <i>Console</i>, dán mã rồi bấm <kbd>Enter</kbd>. Nếu Chrome báo chặn dán, gõ <kbd>allow pasting</kbd>, bấm <kbd>Enter</kbd>, rồi dán lại.</p>
     <div class="row"><button type="button" class="copy" data-copy="raw">Sao chép mã cho Console</button><span class="msg"></span></div>
   </details>
-  <p class="foot" style="margin-top:18px">Phiên bản 1.39</p>
+  <p class="foot" style="margin-top:18px">Phiên bản 1.41</p>
 </div></section>
 
 <script id="bmdata" type="application/json">"javascript:(function(){var s=document.createElement('script');s.src='https://xinhdepdiudang.github.io/ADSA/app.min.js?v='+(Date.now()/36e5|0);document.head.appendChild(s)})()"</script>
@@ -257,9 +287,11 @@ details[open] summary{margin-bottom:10px}
   const codes = { bm: JSON.parse(document.getElementById('bmdata').textContent), raw: JSON.parse(document.getElementById('rawdata').textContent) };
   const ta = document.getElementById('code'); ta.value = codes.bm; ta.addEventListener('focus', () => ta.select());
 
-  // The tool is for computers: tell phone and tablet visitors.
-  const ua = navigator.userAgent;
-  if (/Android|iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) document.getElementById('phone').hidden = false;
+  // Device tabs: open the steps for the visitor's own device (iPhone/iPad, Android, else computer)
+  const ua = navigator.userAgent, tabs = document.querySelectorAll('.devtabs [role=tab]');
+  const show = (id) => tabs.forEach((t) => { const on = t.dataset.p === id; t.setAttribute('aria-selected', on); document.getElementById(t.dataset.p).hidden = !on; });
+  tabs.forEach((t) => t.addEventListener('click', () => show(t.dataset.p)));
+  show(/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'p-ios' : /Android/.test(ua) ? 'p-and' : 'p-pc');
 
   // Copy buttons; the status line is the button's next sibling.
   document.querySelectorAll('button.copy').forEach((b) => b.addEventListener('click', async () => {
