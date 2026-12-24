@@ -1,6 +1,6 @@
 (function kqMain() {
   'use strict';
-  var VERSION = '1.41';
+  var VERSION = '1.42';
   // A saved copy ("bản lưu") carries its data in window.__KQ_SNAP and opens anywhere, offline, without aschool.
   var SNAP = window.__KQ_SNAP || null;
   if (SNAP) { var old = document.getElementById('kq-ov'); if (old) old.remove(); }
@@ -807,7 +807,7 @@
   // JavaScript's \b only knows ASCII letters, so Vietnamese words need explicit boundaries: L = "not a letter or digit".
   var HW_L = '(?:^|[^\\p{L}\\p{N}])', HW_E = '(?![\\p{L}\\p{N}])';
   var HW_SUBJ = [
-    ['Toán', new RegExp('^(?:môn\\s+)?toán' + HW_E, 'iu')], ['Tiếng Việt', new RegExp('^(?:môn\\s+)?(?:tiếng việt|tv)' + HW_E, 'iu')],
+    ['Toán', new RegExp('^(?:môn\\s+)?toán' + HW_E, 'iu')], ['Tiếng Việt', new RegExp('^(?:môn\\s+)?(?:tiếng việt|tv|chính tả)' + HW_E, 'iu')],
     ['Tiếng Anh', new RegExp('^(?:môn\\s+)?(?:tiếng anh|english|ta)' + HW_E, 'iu')], ['Khoa học', new RegExp('^(?:môn\\s+)?khoa học' + HW_E, 'iu')],
     ['Mĩ thuật', new RegExp('^(?:môn\\s+)?m[ĩỹ] thuật' + HW_E, 'iu')], ['Tin học', new RegExp('^(?:môn\\s+)?tin học' + HW_E, 'iu')]
   ];
@@ -873,7 +873,7 @@
     if (/student book/i.test(t)) return { subj: 'Tiếng Anh', book: 'Student Book' + (sr ? ' ' + sr : '') };
     if (/sách bài tập/iu.test(t)) return { subj: s || 'Tiếng Anh', book: 'Workbook' + (sr ? ' ' + sr : '') };
     if (/sách\s*(?:KH|khoa học)(?![\p{L}])/iu.test(t)) return { subj: 'Khoa học', book: 'Sách Khoa học' };
-    if (/\bLTC\b/i.test(t)) return { subj: s, book: 'Vở LTC' };
+    if (/\bLTC\b|vở luyện tập chung/iu.test(t)) return { subj: s, book: 'Vở LTC' };
     // "trang 90-91, OD1": the book with its number, so it lands on the same row as the weekly file's "Oxford Discover 1"
     if ((m = /\b(OD\d?)\b/i.exec(t))) { var od = m[1].toUpperCase(); return { subj: 'Tiếng Anh', book: 'Student Book ' + (od === 'OD' && /^OD\d/.test(sr) ? sr : od), bare: true }; }
     return null;
@@ -915,9 +915,9 @@
       }
       if (!ln || /^(?:BTVN|Môn học|Nội dung|Dặn dò)\s*:?$/i.test(ln) || /https?:\/\//.test(ln)) return;
       if (/^(?:kính (?:gửi|chào|thưa)|thân (?:gửi|chào)|chào (?:các|quý|bố mẹ|phụ huynh|cả nhà)|dear\b|trân trọng|(?:cô |giáo viên |gvcn )?(?:xin )?(?:chân thành )?cảm ơn)/i.test(ln)) return;      // greetings and thanks are not tasks
+      ln = ln.replace(/^BTVN\s*:?\s*/i, '');        // "BTVN: Chính tả: …": the subject comes after the label
       var h = hwHeader(ln);
       if (h) { cur = h.subj; ln = h.rest; if (!ln) return; }
-      ln = ln.replace(/^BTVN\s*:?\s*/i, '');
       var lineSeries = hwSeries(ln), prev = null, last = null;
       hwSplit(ln).forEach(function (part) {
         part = part.replace(/^[\s\-–•+*·]+/, '').replace(/[.\s]+$/, '').trim(); if (!part) return;
@@ -928,7 +928,7 @@
         if (b && !(sheetWord && !/\b(?:HDH|VBT|SGK)\b/.test(part)) && !(b.bare && !hwMarked(part))) {
           var cm = /(?:^|[^\p{L}\p{N}])((?:unit\s*\d+|U\d+|[VRGWLS]\d))(?![\p{L}\p{N}])/iu.exec(part);
           var val = pg || (cm ? cm[1].replace(/^u(?=\d)/i, 'Unit ') : '✓');
-          prev = { subj: b.subj, book: b.book, val: val }; out.items.push(prev); return;
+          prev = { subj: b.subj, book: b.book, val: val, t: part }; out.items.push(prev); return;
         }
         prev = null;
         if (HW_SHEET.test(bare)) { last = { subj: cur, text: part }; out.sheets.push(last); return; }
@@ -1230,8 +1230,6 @@
     '#kq-ov .kq-hwt .kq-vo{display:block;font-size:12px;color:var(--clay-muted);text-align:left;line-height:1.3;white-space:pre-line}' +
     '#kq-ov .kq-hwt .kq-vbk{color:var(--clay-text);margin-top:3px}' +
     '#kq-ov .kq-hwt .kq-hwwk{background:#F1FBF6;text-align:center;font-weight:700}' +
-    '#kq-ov .kq-hwt .kq-done{display:flex;justify-content:flex-end;margin:-3px -4px 1px 0;cursor:pointer}#kq-ov .kq-hwt .kq-done input{width:16px;height:16px;margin:0;accent-color:#237347;cursor:pointer}' +
-    '#kq-ov .kq-hwt td.kq-isdone{background:#DDF3E4}#kq-ov .kq-hwt td.kq-isdone>:not(.kq-done){opacity:.5;text-decoration:line-through}#kq-ov .kq-hwt .kq-hwwk .kq-done{float:right;margin:0 0 0 6px}#kq-ov .kq-hwitem .kq-done{margin-left:auto;padding-left:6px}#kq-ov .kq-hwitem .kq-done input{width:18px;height:18px;accent-color:#237347}#kq-ov .kq-hwitem.kq-isdone>:not(.kq-done){opacity:.5;text-decoration:line-through}' +
     '#kq-ov .kq-hwt .kq-hwdue{display:inline-block;margin:2px 6px;padding:1px 8px;border-radius:999px;background:#FDE68A;color:#78350F;font-size:12px;font-weight:800}' +
     '#kq-ov .kq-hwi{display:inline-block;font-size:20px;line-height:1;text-decoration:none;padding:2px 3px;border-radius:.5rem}' +
     '#kq-ov .kq-hwi:hover{background:#fff;transform:scale(1.15)}' +
@@ -1450,7 +1448,7 @@
     while (i < n.length) { var j = i; while (j + 1 < n.length && n[j + 1] === n[j] + 1) j++; out.push(j > i ? n[i] + '–' + n[j] : String(n[i])); i = j + 1; }
     return out.join(', ');
   }
-  var HW_IMGREF = /(?:các|những)\s+bài\s+(?:sau|dưới)|dưới đây|như sau|(?:trong|theo|xem)\s+(?:ảnh|hình)|ảnh\s+(?:đính kèm|dưới|bên dưới)/i;
+  var HW_IMGREF = /(?:các|những)\s+bài\s+(?:sau|dưới)|bài\s+tập\s+(?:sau|dưới)|dưới đây|như sau|(?:trong|theo|xem)\s+(?:ảnh|hình)|ảnh\s+(?:đính kèm|dưới|bên dưới)/i;
   // Which subject a loose sheet belongs to: the heading it was written under, else its name (English-team files default to Tiếng Anh)
   function hwSheetSubj(subj, text, dflt) {
     if (subj) return subj;
@@ -1479,7 +1477,7 @@
     notes = notes.concat(wkx.filter(function (it) { return days.indexOf(hwNoticeDay(it)) >= 0; })).sort(byTime);
     wkx = wkx.filter(function (it) { return days.indexOf(hwNoticeDay(it)) < 0; });
     if (daily.some(function (it) { return dWday(hwDate(it)) === 6; })) days.push(dAdd(monday, 5));
-    var out = { monday: monday, days: days, groups: {}, sheets: days.map(function () { return []; }), others: days.map(function () { return []; }), notices: days.map(function () { return []; }), weekly: [], weeklyAnn: wk, pdf: null, hasData: !!items.length };
+    var out = { monday: monday, days: days, groups: {}, sheets: days.map(function () { return []; }), others: days.map(function () { return []; }), imgs: {}, notices: days.map(function () { return []; }), weekly: [], weeklyAnn: wk, pdf: null, hasData: !!items.length };
     // English books are one row per series ("Oxford Discover 1"), the cell naming the part: "Workbook 74–75", "Student Book 58–59",
     // next to the other tasks of that book ("Write each new word 2 lines")
     function cell(subj, book, di, v) {
@@ -1506,9 +1504,15 @@
       p.items.forEach(function (x) { cell(x.subj, x.book, di, x.val); });
       p.sheets.forEach(function (x) { out.sheets[di].push({ text: x.text, subj: hwSheetSubj(x.subj, x.text, ''), id: it.id, att: hwHasFile(it) }); });
       var others = p.other;
-      if (it.letter_head_image) {               // a photo attached to the note (a page of exercises): it belongs to the line that points to it
+      if (it.letter_head_image) {               // a photo attached to the note (a page of exercises): it belongs to the line that points to it,
+        // or to the note's only task ("Chính tả: … viết vào vở LTC"); a book task keeps its row ("Vở LTC") and gets the photo in its cell
         var k = -1; others.forEach(function (x, j) { if (k < 0 && HW_IMGREF.test(x.text)) k = j; });
-        if (k >= 0) { out.sheets[di].push({ text: others[k].text, subj: hwSheetSubj(others[k].subj, others[k].text, 'Khác'), id: it.id, img: true }); others = others.filter(function (x, j) { return j !== k; }); }
+        var bi = p.items.filter(function (x) { return HW_IMGREF.test(x.t || ''); })[0], one = p.items.length + p.sheets.length + others.length === 1;
+        if (k < 0 && !bi && one) { if (p.items.length) bi = p.items[0]; else if (others.length) k = 0; }
+        if (bi && k < 0) {
+          var bm = bi.subj === 'Tiếng Anh' && /^(.+?) (OD\d?|OPW\d?|MOET)$/.exec(bi.book);
+          out.imgs[(bi.subj || 'Khác') + '|' + (bm ? bm[2] : bi.book) + '|' + di] = it.id;
+        } else if (k >= 0) { out.sheets[di].push({ text: others[k].text, subj: hwSheetSubj(others[k].subj, others[k].text, 'Khác'), id: it.id, img: true }); others = others.filter(function (x, j) { return j !== k; }); }
         else out.sheets[di].push({ text: 'Ảnh cô gửi kèm thông báo', subj: 'Khác', id: it.id, img: true });
       }
       others.forEach(function (x) { out.others[di].push({ text: x.text, id: it.id, subj: x.subj }); });
@@ -1602,15 +1606,6 @@
     return 'Khác';
   }
   function hwA(site, id, text, title) { var a = el('a', 'kq-hwi', text); a.href = hwLink(site, id); a.target = '_blank'; a.rel = 'noopener'; if (title) a.title = title; return a; }
-  // "Đã làm xong" ticks, kept in this browser (localStorage of id.aschool.edu.vn): key -> the day the cell is for, old ones dropped
-  var DONE_K = 'kq-done-v1';
-  function doneGet() { try { return JSON.parse(localStorage.getItem(DONE_K)) || {}; } catch (e) { return {}; } }
-  function doneSet(k, on, day) {
-    var m = doneGet(), lim = dAdd(dToday(), -200);
-    Object.keys(m).forEach(function (x) { if (!(m[x] >= lim)) delete m[x]; });
-    if (on) m[k] = day; else delete m[k];
-    try { localStorage.setItem(DONE_K, JSON.stringify(m)); } catch (e) {}
-  }
   function renderHW() {
     state.screen = 'hw'; ov.classList.add('kq-hw'); body.innerHTML = '';
     var MOBILE = isMobile(), site = HW.kid;
@@ -1661,14 +1656,7 @@
     W.days.forEach(function (d) { var th = el('th', d === today ? 'kq-today' : '', DN[dWday(d)]); th.appendChild(el('small', '', dFmt(d))); hr.appendChild(th); });
     var tb = t.createTBody();
     function groupRow(txt, cls) { var r = tb.insertRow(); r.className = 'kq-hwg' + (cls ? ' ' + cls : ''); var th = el('th', '', txt); th.colSpan = ncol; r.appendChild(th); }
-    var DONE = doneGet();
-    function doneBox(td, key, day, last) {        // a cell with homework gets a tick box: done or not, remembered when the screen opens again
-      var lb = el('label', 'kq-done'), cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!DONE[key];
-      lb.title = 'Đánh dấu đã làm xong'; cb.setAttribute('aria-label', 'Đã làm xong'); lb.appendChild(cb);
-      if (last) td.appendChild(lb); else td.insertBefore(lb, td.firstChild); td.classList.toggle('kq-isdone', cb.checked);
-      cb.addEventListener('change', function () { td.classList.toggle('kq-isdone', cb.checked); if (cb.checked) DONE[key] = day; else delete DONE[key]; doneSet(key, cb.checked, day); });
-    }
-    function dayCells(r, fill, key) { W.days.forEach(function (d, i) { var td = r.insertCell(); if (d === today) td.className = 'kq-today'; fill(td, i); if (td.firstChild) doneBox(td, site + '|' + d + '|' + key, d); }); }
+    function dayCells(r, fill) { W.days.forEach(function (d, i) { var td = r.insertCell(); if (d === today) td.className = 'kq-today'; fill(td, i); }); }
     // One block per subject, its name in the "Môn học" column: first the loose sheets (in the subject's own row), then the books,
     // then "Việc khác" sorted to that subject.
     var sheetsOf = function (s, i) { var seen = {}; return W.sheets[i].filter(function (x) { var k = x.text.toLowerCase(); if (x.subj !== s || seen[k]) return false; seen[k] = 1; return true; }); };
@@ -1695,24 +1683,26 @@
       Object.keys(W.groups[s] || {}).sort().forEach(function (book) {
         var cells = W.groups[s][book];
         var part = function (v) { return /^(?:Workbook|Student Book|Study Guide|Grammar book)\b/.test(v) ? 0 : 1; };      // the book's pages first, then its other tasks
-        rows.push({ label: hwBookName(book), fill: function (td, i) { cells[i].slice().sort(function (x, y) { return part(x) - part(y); }).forEach(function (v) {
+        rows.push({ label: hwBookName(book), fill: function (td, i) { var img = W.imgs[s + '|' + book + '|' + i]; cells[i].slice().sort(function (x, y) { return part(x) - part(y); }).forEach(function (v) {
+          if (img && v === '✓') return;
           // a task in words ("Write each new word 2 lines") is a bullet line, the pages stay bold
           if (s === 'Tiếng Anh' && part(v) && /[A-Za-z]{3,}/.test(v) && !/^(?:unit|bài)\b/i.test(v)) {
             if (!MOBILE) return td.appendChild(el('span', 'kq-vo kq-vbk', '• ' + v));
             bookTasks.push({ book: hwBookName(book), i: i, text: v });
             if (!td.querySelector('.kq-hwi')) { var mk = el('span', 'kq-hwi', '✏️'); mk.title = v; td.appendChild(mk); }
           } else td.appendChild(el('span', 'kq-v', v));
-        }); } });
+        });
+          if (img) { var ia = hwA(site, img, MOBILE ? '🖼️' : '🖼️ Ảnh bài tập', 'Mở thông báo xem ảnh bài tập'); if (!MOBILE) ia.className = 'kq-hwsheet'; td.appendChild(ia); }
+        } });
       });
       if (!MOBILE && any(othersOf, s)) rows.push({ label: 'Việc khác', fill: function (td, i) { othersOf(s, i).forEach(function (x) { td.appendChild(otherNode(x)); }); } });
       if (s === 'Tiếng Anh') { var seenW = {}; W.weekly.forEach(function (w) { var k = wLabel(w).toLowerCase(); if (seenW[k] && !w.vals && !w.lines && !w.links) return; seenW[k] = 1; rows.push({ label: wLabel(w), wk: w }); }); }
-      var seenL = {};
       rows.forEach(function (row, k) {
-        var r = tb.insertRow(), lk = s + '|' + (row.label || 'Phiếu'); seenL[lk] = (seenL[lk] || 0) + 1; if (seenL[lk] > 1) lk += '#' + seenL[lk];
+        var r = tb.insertRow();
         if (!k) { r.className = 'kq-hwfirst'; var sh = el('th', 'kq-hwsubj', s); sh.rowSpan = rows.length; r.appendChild(sh); }
         var lh = el('th', 'kq-hwl', row.label); r.appendChild(lh);
-        if (row.wk) { var td = r.insertCell(); td.colSpan = W.days.length; td.className = 'kq-hwwk'; weeklyValue(td, row.wk); if (td.firstChild) doneBox(td, site + '|' + W.monday + '|tuần|' + lk, W.monday); }
-        else dayCells(r, row.fill, lk);
+        if (row.wk) { var td = r.insertCell(); td.colSpan = W.days.length; td.className = 'kq-hwwk'; weeklyValue(td, row.wk); }
+        else dayCells(r, row.fill);
       });
     });
     function otherNode(x) {
@@ -1763,7 +1753,7 @@
         var ob = el('div', 'kq-hwblock'); ob.appendChild(el('h3', '', 'Việc khác'));
         ocats.forEach(function (c) {
           ob.appendChild(el('h4', '', c));
-          W.days.forEach(function (d, i) { W.others[i].forEach(function (x) { if (hwOtherCat(x) !== c) return; var row = el('div', 'kq-hwitem'); row.appendChild(el('b', '', DN[dWday(d)] + ' ' + dFmt(d))); row.appendChild(otherNode(x)); doneBox(row, site + '|' + d + '|' + OGRP[c] + '|Việc khác|' + x.text, d, true); ob.appendChild(row); }); });
+          W.days.forEach(function (d, i) { W.others[i].forEach(function (x) { if (hwOtherCat(x) !== c) return; var row = el('div', 'kq-hwitem'); row.appendChild(el('b', '', DN[dWday(d)] + ' ' + dFmt(d))); row.appendChild(otherNode(x)); ob.appendChild(row); }); });
         });
         after.push(ob);
       }
@@ -1771,7 +1761,6 @@
     wrap.appendChild(t); card.appendChild(wrap); after.forEach(function (n) { card.appendChild(n); }); body.appendChild(card);
     var foot = el('p', 'kq-hwnote'); foot.style.marginTop = '10px';
     foot.textContent = 'Bảng được tách tự động từ nội dung thông báo của cô giáo; số trang ghi đúng như trong thông báo. Biểu tượng 📄 là phiếu có file đính kèm trong thông báo, 🖼️ là ảnh cô gửi kèm (bấm để mở thông báo); phiếu không có biểu tượng (trên điện thoại là 📝) là phiếu cô chỉ ghi tên, không gửi file kèm. Nếu thấy thiếu hay sai, hãy mở thông báo gốc để đối chiếu.';
-    foot.textContent += ' Ô vuông ở góc mỗi ô: đánh dấu đã làm xong (lưu trên trình duyệt của máy này).';
     body.appendChild(foot);
   }
   async function openWeek() {                      // load what the chosen week needs, then draw (twice if a PDF has to be read)
